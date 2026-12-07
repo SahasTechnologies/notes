@@ -139,6 +139,7 @@ function readJsonBody(req) {
 /** @returns {import('astro').AstroIntegration} */
 export default function wikiEditor() {
   let root = process.cwd();
+  let reloadSuppressedUntil = 0;
 
   return {
     name: 'wiki-editor',
@@ -153,6 +154,28 @@ export default function wikiEditor() {
                 name: 'wiki-editor-save-api',
                 apply: 'serve',
                 configureServer(server) {
+                  // Astro reloads the whole page whenever a content file changes.
+                  // That is right for an editor and for hand edits, but during an
+                  // autosave it would throw away the caret and the undo history
+                  // every few seconds. The server still re-reads the file (the
+                  // watcher keeps running, navigation renders fresh content); only
+                  // the client-side full reload for our own writes is held back.
+                  const suppressReloads = (channel) => {
+                    if (!channel || channel.__wikiEditorPatched) return;
+                    if (typeof channel.send !== 'function') return;
+
+                    const send = channel.send.bind(channel);
+                    channel.send = (...args) => {
+                      const payload = args[0];
+                      if (Date.now() < reloadSuppressedUntil && payload?.type === 'full-reload') return;
+                      return send(...args);
+                    };
+                    channel.__wikiEditorPatched = true;
+                  };
+
+                  suppressReloads(server.hot);
+                  if (server.ws && server.ws !== server.hot) suppressReloads(server.ws);
+
                   server.middlewares.use(async (req, res, next) => {
                     const url = new URL(req.url ?? '/', 'http://localhost');
                     const route = url.pathname;
@@ -244,6 +267,8 @@ export default function wikiEditor() {
                       if (exists && !ownsFile) {
                         throw badRequest('A page with that slug already exists. Open it and use Edit instead.', 409);
                       }
+
+                      reloadSuppressedUntil = Date.now() + 4000;
 
                       await fs.mkdir(path.dirname(file), { recursive: true });
                       await fs.writeFile(

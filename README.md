@@ -28,9 +28,11 @@ Subjects live in `src/content/subjects.json`:
   (`Ctrl`/`Cmd` + `S`). The file lands in `src/content/wiki/<slug>.md` and the note appears under
   its subject immediately.
 - **Editing:** open any note and click into it. The title, summary, tags, subject and prose are all
-  editable in place; the small toolbar above the page adds headings, bold, italic, inline code,
-  lists and quotes. Saves happen about a second after you stop typing (or on blur, or `Ctrl`/`Cmd` +
-  `S`), and the page updates its own reading time and date.
+  editable in place. Type `/` on an empty line for the block menu (text, headings, bulleted and
+  numbered lists, quote, code, divider) and keep typing to filter it; `↑`/`↓` and `Enter` work too.
+  Select text to get the floating bold / italic / inline-code bar. Saves happen about a second after
+  you stop typing (or on blur, or `Ctrl`/`Cmd` + `S`), and the page updates its own reading time and
+  date.
 - **By hand:** add a Markdown file to `src/content/wiki/`. The file name is the URL:
   `calculus.md` becomes `/wiki/calculus`.
 
@@ -79,7 +81,7 @@ src/
   content/wiki/                 the notes (Markdown)
   content/subjects.json         subjects and their colours
   components/Sidebar.astro      library, note tree, search
-  components/WikiEditor.astro   editor, live preview, save
+  components/WikiEditor.astro   the new-page editor
   integrations/wiki-editor.mjs  dev save endpoints
   layouts/BaseLayout.astro      framed app shell
   lib/                          collection queries, palette, frontmatter

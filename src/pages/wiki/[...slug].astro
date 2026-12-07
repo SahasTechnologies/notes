@@ -1,5 +1,6 @@
 ---
 import { getCollection, render } from 'astro:content';
+import { Bold, Code, Italic, Pencil } from '@lucide/astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { colorFor } from '../../lib/palette';
 import { getSubjects } from '../../lib/subjects';
@@ -123,10 +124,7 @@ const canEdit = import.meta.env.DEV;
         {
           canEdit && (
             <button class="btn btn--ghost btn--sm note-edit" type="button" data-focus-title>
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z" />
-                <path d="m13.5 6.5 4 4" />
-              </svg>
+              <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
               Edit
             </button>
           )
@@ -136,16 +134,16 @@ const canEdit = import.meta.env.DEV;
 
     {
       canEdit && (
-        <div class="format-bar" role="toolbar" aria-label="Formatting" data-format-bar>
-          <button type="button" data-command="h2" title="Heading" aria-label="Heading">H2</button>
-          <button type="button" data-command="h3" title="Subheading" aria-label="Subheading">H3</button>
-          <span class="format-sep" aria-hidden="true"></span>
-          <button type="button" data-command="bold" title="Bold" aria-label="Bold"><strong>B</strong></button>
-          <button type="button" data-command="italic" title="Italic" aria-label="Italic"><em>I</em></button>
-          <button type="button" data-command="code" title="Inline code" aria-label="Inline code">&lt;/&gt;</button>
-          <span class="format-sep" aria-hidden="true"></span>
-          <button type="button" data-command="ul" title="Bulleted list" aria-label="Bulleted list">• List</button>
-          <button type="button" data-command="quote" title="Quote" aria-label="Quote">❝</button>
+        <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
+          <button type="button" data-command="bold" title="Bold" aria-label="Bold">
+            <Bold size={14} stroke-width={2.2} aria-hidden="true" />
+          </button>
+          <button type="button" data-command="italic" title="Italic" aria-label="Italic">
+            <Italic size={14} stroke-width={2.2} aria-hidden="true" />
+          </button>
+          <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
+            <Code size={14} stroke-width={2.2} aria-hidden="true" />
+          </button>
         </div>
       )
     }

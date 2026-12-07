@@ -1,4 +1,5 @@
 ---
+import { BookOpen, Plus, Search } from '@lucide/astro';
 import { colorStyle } from '../lib/palette';
 import type { Subject } from '../lib/subjects';
 import type { WikiPage } from '../lib/wiki';
@@ -18,26 +19,18 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
 <aside class="sidebar" id="sidebar" tabindex="-1">
   <a class="brand" href="/">
     <span class="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
-        <path d="M4 5.5h6a2 2 0 0 1 2 2v11a2 2 0 0 0-2-2H4z" />
-        <path d="M20 5.5h-6a2 2 0 0 0-2 2v11a2 2 0 0 1 2-2h6z" />
-      </svg>
+      <BookOpen size={16} stroke-width={1.9} />
     </span>
     <span class="brand-name">HSC Wiki</span>
   </a>
 
   <a class="btn btn--primary btn--block new-page" href="/new">
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-      <path d="M12 5v14M5 12h14" />
-    </svg>
+    <Plus size={15} stroke-width={2.2} aria-hidden="true" />
     New page
   </a>
 
   <div class="search">
-    <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4 4" />
-    </svg>
+    <Search class="search-icon" size={15} stroke-width={1.9} aria-hidden="true" />
     <input id="wiki-search" type="search" placeholder="Search" autocomplete="off" aria-label="Search notes" />
     <kbd class="search-key">/</kbd>
   </div>
@@ -45,7 +38,9 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
   <nav class="nav" aria-label="Library" data-nav>
     <div class="nav-label-row">
       <span class="nav-label">Library</span>
-      <a class="icon-btn" href="/subjects/new" aria-label="Add a subject" title="Add a subject">+</a>
+      <a class="icon-btn" href="/subjects/new" aria-label="Add a subject" title="Add a subject">
+        <Plus size={14} stroke-width={2.2} aria-hidden="true" />
+      </a>
     </div>
 
     <ul class="subject-list">
@@ -166,7 +161,9 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
 
     document.addEventListener('keydown', (event) => {
       const active = document.activeElement;
-      const typing = active instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      const typing =
+        active instanceof HTMLElement &&
+        (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable);
       if (event.key === '/' && !typing) {
         event.preventDefault();
         input.focus();

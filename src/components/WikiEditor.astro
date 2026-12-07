@@ -1,4 +1,5 @@
 ---
+import { ArrowLeft } from '@lucide/astro';
 import { COLOR_KEYS, colorFor, type SubjectColor } from '../lib/palette';
 
 interface Props {
@@ -22,9 +23,7 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
   <form data-editor-form novalidate>
     <div class="editor-top">
       <a class="editor-back" href={cancelHref}>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M15 5l-7 7 7 7" />
-        </svg>
+        <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
         {mode === 'new' ? 'All subjects' : 'Back to page'}
       </a>
       <div class="editor-actions">

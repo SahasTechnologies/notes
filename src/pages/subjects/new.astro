@@ -1,4 +1,5 @@
 ---
+import { ArrowLeft } from '@lucide/astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { COLOR_KEYS, colorFor } from '../../lib/palette';
 ---
@@ -6,9 +7,7 @@ import { COLOR_KEYS, colorFor } from '../../lib/palette';
 <BaseLayout title="New subject" description="Add a subject to the wiki." section="home">
   <div class="subject-form" data-subject-page>
     <a class="editor-back" href="/">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M15 5l-7 7 7 7" />
-      </svg>
+      <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
       All subjects
     </a>
 

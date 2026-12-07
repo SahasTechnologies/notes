@@ -1,4 +1,5 @@
 ---
+import { BookOpen, FileText } from '@lucide/astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../lib/subjects';
 import { formatDate } from '../../lib/wiki';
@@ -19,10 +20,7 @@ const label = `${subject.count} ${subject.count === 1 ? 'note' : 'notes'}`;
 <BaseLayout title={subject.name} description={`${subject.name} notes.`} section={subject.id}>
   <header class="page-head page-head--subject" style={subject.style}>
     <span class="subject-icon" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-        <path d="M4 5.5h6a2 2 0 0 1 2 2v11a2 2 0 0 0-2-2H4z" />
-        <path d="M20 5.5h-6a2 2 0 0 0-2 2v11a2 2 0 0 1 2-2h6z" />
-      </svg>
+      <BookOpen size={22} stroke-width={1.7} />
     </span>
     <div class="page-head-text">
       <h1 class="page-title">{subject.name}</h1>
@@ -38,10 +36,7 @@ const label = `${subject.count} ${subject.count === 1 ? 'note' : 'notes'}`;
           <li>
             <a class="note-row" href={`/wiki/${page.id}`}>
               <span class="note-file" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-                  <path d="M6 3.5h7l5 5v12H6z" />
-                  <path d="M13 3.5v5h5" />
-                </svg>
+                <FileText size={17} stroke-width={1.8} />
               </span>
               <span class="note-row-main">
                 <span class="note-row-title">{page.title}</span>
