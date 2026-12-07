@@ -2,6 +2,7 @@
 import { Search } from '@lucide/astro';
 import Icon from './Icon.astro';
 import { colorStyle } from '../lib/palette';
+import { SITE_NAME } from '../lib/site';
 import type { Subpage } from '../lib/subpages';
 import type { Subject } from '../lib/subjects';
 import type { WikiPage } from '../lib/wiki';
@@ -24,7 +25,7 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
 
 <aside class="sidebar" id="sidebar" tabindex="-1">
   <a class="brand" href="/">
-    <span class="brand-name">notes</span>
+    <span class="brand-name">{SITE_NAME}</span>
   </a>
 
   <div class="search">

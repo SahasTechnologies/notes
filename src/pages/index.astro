@@ -2,6 +2,7 @@
 import { Pencil, Plus } from '@lucide/astro';
 import Icon from '../components/Icon.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE_NAME } from '../lib/site';
 import { getSubjects } from '../lib/subjects';
 import { formatDate, getWikiPages } from '../lib/wiki';
 
@@ -18,7 +19,7 @@ const recent = pages
 ---
 
 <BaseLayout
-  title="notes"
+  title={SITE_NAME}
   description="Study notes, grouped by subject."
   section="home"
 >

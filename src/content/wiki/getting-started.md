@@ -1,6 +1,6 @@
 ---
-title: 'Welcome to notes'
-description: 'How notes is organised.'
+title: 'Welcome'
+description: 'How the notes library is organised.'
 subject: study-skills
 updated: 2026-12-07
 order: 1

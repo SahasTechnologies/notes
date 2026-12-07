@@ -4,6 +4,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import '../styles/global.css';
 import Sidebar from '../components/Sidebar.astro';
+import { SITE_NAME } from '../lib/site';
 import { getSubjects } from '../lib/subjects';
 import { getSubpages } from '../lib/subpages';
 import { getWikiPages } from '../lib/wiki';
@@ -23,7 +24,7 @@ interface Props {
 
 const { title, description = '', current, currentPage, section, wide = false } = Astro.props;
 const [subjects, pages, subpages] = await Promise.all([getSubjects(), getWikiPages(), getSubpages()]);
-const siteName = 'notes';
+const siteName = SITE_NAME;
 const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
 ---
 
