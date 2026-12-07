@@ -250,9 +250,14 @@ if (article) {
 
     const menu = document.createElement('div');
     menu.className = 'slash-menu';
+    menu.id = 'slash-menu';
     menu.hidden = true;
     menu.setAttribute('role', 'listbox');
     menu.setAttribute('aria-label', 'Blocks');
+
+    bodyEl.setAttribute('aria-controls', menu.id);
+    bodyEl.setAttribute('aria-expanded', 'false');
+    bodyEl.setAttribute('aria-haspopup', 'listbox');
 
     const menuLabel = document.createElement('p');
     menuLabel.className = 'slash-group';
@@ -315,6 +320,7 @@ if (article) {
       const visible = visibleItems();
       if (visible.length === 0) {
         menuEmpty.hidden = false;
+        menu.removeAttribute('aria-activedescendant');
         return;
       }
 
@@ -395,6 +401,8 @@ if (article) {
       slashPending = false;
       slashAnchor = null;
       menu.hidden = true;
+      menu.removeAttribute('aria-activedescendant');
+      bodyEl.setAttribute('aria-expanded', 'false');
       if (wasOpen && dirty) schedule();
     };
 
@@ -433,6 +441,7 @@ if (article) {
       if (!slashOpen) {
         slashOpen = true;
         menu.hidden = false;
+        bodyEl.setAttribute('aria-expanded', 'true');
       }
 
       filterItems(query);
@@ -602,6 +611,9 @@ if (article) {
     /* -- typing in the body ----------------------------------------------- */
 
     bodyEl.addEventListener('keydown', (event) => {
+      // An IME's Enter or "/" belongs to the composition, not the editor.
+      if (event.isComposing || event.keyCode === 229) return;
+
       if (slashOpen) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
@@ -641,9 +653,13 @@ if (article) {
         }
       }
 
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && /^[bi]$/i.test(event.key)) {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && /^[bie]$/i.test(event.key)) {
         event.preventDefault();
-        document.execCommand(event.key.toLowerCase() === 'b' ? 'bold' : 'italic');
+
+        const key = event.key.toLowerCase();
+        if (key === 'e') wrapCode();
+        else document.execCommand(key === 'b' ? 'bold' : 'italic');
+
         schedule();
         return;
       }
