@@ -2,6 +2,7 @@ export type WikiPageInput = {
   title: string;
   description?: string;
   tags?: string[];
+  subject?: string;
   body: string;
   updated?: string;
   order?: number;
@@ -42,6 +43,7 @@ export function buildMarkdown(input: WikiPageInput): string {
     lines.push('tags: []');
   }
 
+  if (input.subject) lines.push(`subject: ${yamlString(input.subject)}`);
   lines.push(`updated: ${input.updated ?? new Date().toISOString().slice(0, 10)}`);
   if (input.order !== undefined) lines.push(`order: ${input.order}`);
   lines.push('---', '', input.body.trim(), '');

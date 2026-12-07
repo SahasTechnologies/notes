@@ -1,6 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getSubjects } from '../../lib/subjects';
 import { formatDate, readingTime } from '../../lib/wiki';
 
 export async function getStaticPaths() {
@@ -13,31 +14,53 @@ export async function getStaticPaths() {
 }
 
 const { entry } = Astro.props;
-const { Content, headings } = await render(entry);
-const toc = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+const subjects = await getSubjects();
+const subject = subjects.find((item) => item.id === entry.data.subject);
+const { Content } = await render(entry);
 const updated = entry.data.updated;
 ---
 
-<BaseLayout title={entry.data.title} description={entry.data.description} current={entry.id}>
-  <article class="article">
-    <header class="article-head">
-      <p class="eyebrow">{entry.data.tags[0] ?? 'Page'}</p>
-      <h1>{entry.data.title}</h1>
-      {entry.data.description && <p class="lede">{entry.data.description}</p>}
+<BaseLayout
+  title={entry.data.title}
+  description={entry.data.description}
+  current={entry.id}
+  section={entry.data.subject}
+>
+  <article class="note">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      {
+        subject ? (
+          <>
+            <a href={`/subjects/${subject.id}`}>
+              <span class="subject-dot" style={subject.style} aria-hidden="true" />
+              {subject.name}
+            </a>
+            <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          </>
+        ) : (
+          <>
+            <a href="/">Subjects</a>
+            <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          </>
+        )
+      }
+      <span class="breadcrumb-current">{entry.data.title}</span>
+    </nav>
 
-      <div class="article-meta">
-        {updated && (
-          <span class="meta-item">
-            Updated <time datetime={updated.toISOString()}>{formatDate(updated)}</time>
-          </span>
-        )}
-        <span class="meta-item">{readingTime(entry.body ?? '')}</span>
-        <a class="btn btn--ghost btn--sm article-edit" href={`/edit/${entry.id}`}>
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <header class="note-head">
+      <h1 class="note-title">{entry.data.title}</h1>
+      {entry.data.description && <p class="note-desc">{entry.data.description}</p>}
+
+      <div class="note-meta">
+        {updated && <span>Updated {formatDate(updated)}</span>}
+        <span>{readingTime(entry.body ?? '')}</span>
+        {entry.data.tags.map((tag) => <span class="tag">{tag}</span>)}
+        <a class="btn btn--ghost btn--sm note-edit" href={`/edit/${entry.id}`}>
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z" />
             <path d="m13.5 6.5 4 4" />
           </svg>
-          Edit page
+          Edit
         </a>
       </div>
     </header>
@@ -46,29 +69,11 @@ const updated = entry.data.updated;
       <Content />
     </div>
 
-    <footer class="article-foot">
-      <a class="btn btn--ghost btn--sm" href="/">← All pages</a>
-      {entry.data.tags.length > 0 && (
-        <span class="tags">
-          {entry.data.tags.map((tag) => (
-            <span class="tag">{tag}</span>
-          ))}
-        </span>
-      )}
+    <footer class="note-foot">
+      <a class="btn btn--ghost btn--sm" href={subject ? `/subjects/${subject.id}` : '/'}>
+        ← {subject ? subject.name : 'All subjects'}
+      </a>
       <a class="btn btn--ghost btn--sm" href={`/edit/${entry.id}`}>Edit this page</a>
     </footer>
   </article>
-
-  <Fragment slot="toc">
-    <p class="toc-title">On this page</p>
-    <ul class="toc-list">
-      {
-        toc.map((heading) => (
-          <li class:list={['toc-item', `toc-item--h${heading.depth}`]}>
-            <a href={`#${heading.slug}`}>{heading.text}</a>
-          </li>
-        ))
-      }
-    </ul>
-  </Fragment>
 </BaseLayout>

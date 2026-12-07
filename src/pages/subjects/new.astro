@@ -1,0 +1,123 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { COLOR_KEYS, colorFor } from '../../lib/palette';
+---
+
+<BaseLayout title="New subject" description="Add a subject to the wiki." section="home">
+  <div class="subject-form" data-subject-page>
+    <a class="editor-back" href="/">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 5l-7 7 7 7" />
+      </svg>
+      All subjects
+    </a>
+
+    <h1 class="page-title">New subject</h1>
+    <p class="page-sub">A subject is the coloured folder your notes live in.</p>
+
+    <form data-subject-form novalidate>
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input name="name" type="text" placeholder="Psychology" autocomplete="off" required />
+      </label>
+
+      <div class="field">
+        <span class="field-label">Colour</span>
+        <div class="swatches swatches--large">
+          {
+            COLOR_KEYS.map((key, index) => (
+              <label class="swatch-label">
+                <input type="radio" name="color" value={key} checked={index === 0} aria-label={`${key} colour`} />
+                <span class="swatch swatch--large" style={`--band:${colorFor(key).band}`} title={key}></span>
+              </label>
+            ))
+          }
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn--ghost" href="/">Cancel</a>
+        <button class="btn btn--primary" type="submit">Create subject</button>
+      </div>
+
+      <p class="editor-status" data-status role="status" aria-live="polite"></p>
+
+      <div class="fallback" data-fallback hidden>
+        <p>Add this to <code>src/content/subjects.json</code> and reload:</p>
+        <pre data-snippet></pre>
+      </div>
+    </form>
+  </div>
+</BaseLayout>
+
+<script>
+  import { slugify } from '../../lib/markdown';
+
+  const form = document.querySelector<HTMLFormElement>('[data-subject-form]');
+  const nameInput = form?.querySelector<HTMLInputElement>('[name="name"]');
+  const status = document.querySelector<HTMLElement>('[data-status]');
+  const fallback = document.querySelector<HTMLElement>('[data-fallback]');
+  const snippet = document.querySelector<HTMLElement>('[data-snippet]');
+
+  const setStatus = (message: string, tone: '' | 'ok' | 'warn' | 'error' = '') => {
+    if (!status) return;
+    status.textContent = message;
+    status.className = tone ? `editor-status is-${tone}` : 'editor-status';
+  };
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form || !nameInput) return;
+
+    const name = nameInput.value.trim();
+    const color = form.querySelector<HTMLInputElement>('[name="color"]:checked')?.value ?? 'blue';
+
+    if (!name) {
+      setStatus('A name is required.', 'error');
+      nameInput.focus();
+      return;
+    }
+
+    setStatus('Creating…');
+
+    try {
+      const response = await fetch('/api/wiki/subject', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, color }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
+
+      if (!response.ok || !result.ok) {
+        throw Object.assign(new Error(result.error || 'Could not create that subject.'), {
+          status: response.status,
+        });
+      }
+
+      setStatus('Created. Opening it…', 'ok');
+
+      // The content loader rebuilds the subject list a moment after the JSON
+      // file changes, so wait for the new route to exist before opening it.
+      const target = `/subjects/${result.id}`;
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const check = await fetch(target, { method: 'GET' });
+        if (check.ok) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      window.location.assign(target);
+    } catch (error) {
+      const statusCode = (error as Error & { status?: number }).status;
+      const offline = statusCode === 404 || statusCode === 405 || error instanceof TypeError;
+
+      if (offline) {
+        setStatus('No local editor server here, so add the subject to the data file by hand.', 'warn');
+        if (fallback) fallback.hidden = false;
+        if (snippet) {
+          snippet.textContent = JSON.stringify({ id: slugify(name), name, color, order: 99 }, null, 2);
+        }
+      } else {
+        setStatus(error instanceof Error ? error.message : 'Could not create that subject.', 'error');
+      }
+    }
+  });
+</script>

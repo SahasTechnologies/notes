@@ -5,11 +5,12 @@ export type WikiPage = {
   title: string;
   description: string;
   tags: string[];
+  subject?: string;
   updated?: Date;
   order: number;
 };
 
-/** Every published wiki page, in sidebar order. */
+/** Every published note, in sidebar order. */
 export async function getWikiPages(): Promise<WikiPage[]> {
   const entries = await getCollection('wiki', ({ data }) => !data.draft);
 
@@ -19,14 +20,11 @@ export async function getWikiPages(): Promise<WikiPage[]> {
       title: entry.data.title,
       description: entry.data.description,
       tags: entry.data.tags,
+      subject: entry.data.subject,
       updated: entry.data.updated,
       order: entry.data.order,
     }))
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
-}
-
-export function allTags(pages: WikiPage[]): string[] {
-  return [...new Set(pages.flatMap((page) => page.tags))].sort((a, b) => a.localeCompare(b));
 }
 
 export function formatDate(date?: Date): string {

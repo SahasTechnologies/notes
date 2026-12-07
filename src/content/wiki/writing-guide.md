@@ -3,22 +3,23 @@ title: 'Writing guide'
 description: 'The Markdown and frontmatter this wiki understands, plus a few notes on structure.'
 tags:
   - meta
+subject: study-skills
 updated: 2026-12-07
 order: 2
 ---
 
 ## Frontmatter
 
-Every page opens with a small block between `---` fences. The editor writes this for you, but it is
+Every note opens with a small block between `---` fences. The editor writes this for you, but it is
 worth knowing what it does.
 
 ```yaml
 ---
-title: 'Mathematics Advanced — Calculus'
+title: 'Mathematics — Calculus'
 description: 'Derivatives, integrals and the mistakes worth avoiding.'
 tags:
-  - mathematics
-  - revision
+  - formulas
+subject: mathematics
 updated: 2026-12-07
 order: 1
 ---
@@ -26,12 +27,13 @@ order: 1
 
 | Field         | Required | What it does                                          |
 | ------------- | -------- | ----------------------------------------------------- |
-| `title`       | Yes      | The page heading and the label in the sidebar.        |
-| `description` | No       | One line, shown on the home page and under the title. |
-| `tags`        | No       | Small labels on the page and under the sidebar title. |
-| `updated`     | No       | The date shown in the page header.                    |
-| `order`       | No       | Position in the sidebar. Lower numbers come first.    |
-| `draft`       | No       | `true` hides the page from the site and the sidebar.  |
+| `title`       | Yes      | The note heading and the label in the sidebar.        |
+| `description` | No       | One line, shown under the title and on the home page. |
+| `tags`        | No       | Small labels under the title.                         |
+| `subject`     | No       | Which coloured folder the note lives in.              |
+| `updated`     | No       | The date shown in the note header.                    |
+| `order`       | No       | Sorting within a subject. Lower numbers come first.   |
+| `draft`       | No       | `true` hides the note from the site and sidebar.      |
 
 ## Markdown at a glance
 
@@ -40,7 +42,7 @@ order: 1
 - `- a list` and `1. a numbered list`
 - `> a quote` for the line you want to remember
 - `` `inline code` `` and fenced blocks for anything you would type into a calculator
-- `## Heading` — headings also build the contents list on the right
+- `## Heading` for a new section
 
 ```js
 const mark = 91;
@@ -49,7 +51,7 @@ const band = mark >= 90 ? 'Band 6' : 'Keep going';
 
 ## Structure that reads well
 
-A page that gets reread has the same shape every time:
+A note that gets reread has the same shape every time:
 
 1. **The big idea** in two or three sentences.
 2. **Definitions** in the words you would use out loud.
@@ -59,7 +61,7 @@ A page that gets reread has the same shape every time:
 
 The [study notes template](/wiki/study-notes-template) is that shape, ready to copy.
 
-## Links between pages
+## Linking between notes
 
 Link with the full path, not a relative file name:
 
@@ -67,8 +69,8 @@ Link with the full path, not a relative file name:
 See [the writing guide](/wiki/writing-guide) for the details.
 ```
 
-## Keeping pages tidy
+## Keeping notes tidy
 
-- One topic per page. If a page has two `##` sections that never mention each other, it is two pages.
+- One topic per note. If two `##` sections never mention each other, it is two notes.
 - Put the summary in your own words. Copied sentences are the ones you skip when revising.
-- Update the page instead of adding a second one. The **Edit page** button is right there.
+- Update the note instead of adding a second one. The **Edit** button is right there.

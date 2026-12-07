@@ -3,66 +3,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Dev-only helper that lets the in-browser editor save a page.
+ * Dev-only helper that lets the browser write the wiki.
  *
- * It hooks a Vite dev-server middleware that accepts
- *   POST /api/wiki/save  { slug, title, description, tags, body }
- * and writes src/content/wiki/<slug>.md with generated frontmatter.
+ *   POST /api/wiki/save     { slug, title, description, tags, subject, body }
+ *   POST /api/wiki/subject  { name, color }
  *
- * Nothing here ships to the production build, which is why a static
- * deploy falls back to the editor's "Download .md" button.
+ * The page endpoint writes src/content/wiki/<slug>.md with generated
+ * frontmatter; the subject endpoint appends to src/content/subjects.json.
+ *
+ * None of this ships to the production build, which is why a static deploy
+ * falls back to the editor's "Download .md" button.
  */
 
 const CONTENT_DIR = 'src/content/wiki';
+const SUBJECTS_FILE = 'src/content/subjects.json';
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const COLORS = new Set(['pink', 'orange', 'red', 'purple', 'teal', 'blue', 'green', 'yellow']);
 const MAX_BODY_BYTES = 1_000_000;
 
 const yamlString = (value) => JSON.stringify(String(value ?? ''));
-
-function toMarkdown({ title, description, tags, body, order }) {
-  const lines = ['---', `title: ${yamlString(title)}`];
-  if (description) lines.push(`description: ${yamlString(description)}`);
-  if (tags.length > 0) {
-    lines.push('tags:');
-    for (const tag of tags) lines.push(`  - ${yamlString(tag)}`);
-  } else {
-    lines.push('tags: []');
-  }
-  lines.push(`updated: ${new Date().toISOString().slice(0, 10)}`);
-  lines.push(`order: ${order}`, '---', '', body.trim(), '');
-  return lines.join('\n');
-}
-
-function sendJson(res, status, payload) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.end(JSON.stringify(payload));
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('Page is too large to save.'), { status: 413 }));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
-      } catch {
-        reject(Object.assign(new Error('Invalid JSON body.'), { status: 400 }));
-      }
-    });
-    req.on('error', reject);
-  });
-}
 
 const slugify = (value) =>
   String(value ?? '')
@@ -77,6 +36,91 @@ const normalizeTags = (value) => {
   const list = Array.isArray(value) ? value : String(value ?? '').split(',');
   return [...new Set(list.map((tag) => String(tag).trim()).filter(Boolean))];
 };
+
+function toMarkdown({ title, description, tags, subject, body, order }) {
+  const lines = ['---', `title: ${yamlString(title)}`];
+  if (description) lines.push(`description: ${yamlString(description)}`);
+
+  if (tags.length > 0) {
+    lines.push('tags:');
+    for (const tag of tags) lines.push(`  - ${yamlString(tag)}`);
+  } else {
+    lines.push('tags: []');
+  }
+
+  if (subject) lines.push(`subject: ${yamlString(subject)}`);
+  lines.push(`updated: ${new Date().toISOString().slice(0, 10)}`);
+  lines.push(`order: ${order}`, '---', '', body.trim(), '');
+  return lines.join('\n');
+}
+
+function sendJson(res, status, payload) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(payload));
+}
+
+const badRequest = (message, status = 400) => Object.assign(new Error(message), { status });
+
+const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * The dev server will happily write files, so only accept requests that a
+ * page on this machine made: a JSON content type, and — when the browser
+ * sends one — a loopback Origin. This stops any other site open in the
+ * browser from writing notes while `astro dev` is running.
+ */
+function assertLocalRequest(req) {
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') {
+    let host = '';
+    try {
+      host = new URL(origin).hostname;
+    } catch {
+      host = '';
+    }
+    if (!DEV_HOSTS.has(host)) throw badRequest('Cross-origin writes are not allowed.', 403);
+  }
+
+  const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    throw badRequest('Send JSON with Content-Type: application/json.', 415);
+  }
+}
+
+async function readSubjects(file) {
+  try {
+    const list = JSON.parse(await fs.readFile(file, 'utf8'));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(badRequest('That is too large to save.', 413));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+      } catch {
+        reject(badRequest('Invalid JSON body.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
 
 /** @returns {import('astro').AstroIntegration} */
 export default function wikiEditor() {
@@ -97,40 +141,91 @@ export default function wikiEditor() {
                 configureServer(server) {
                   server.middlewares.use(async (req, res, next) => {
                     const url = new URL(req.url ?? '/', 'http://localhost');
-                    if (url.pathname !== '/api/wiki/save') return next();
+                    const route = url.pathname;
+
+                    if (route !== '/api/wiki/save' && route !== '/api/wiki/subject') return next();
 
                     if (req.method !== 'POST') {
-                      return sendJson(res, 405, { error: 'Use POST to save a page.' });
+                      return sendJson(res, 405, { error: 'Use POST to save.' });
                     }
 
                     try {
+                      assertLocalRequest(req);
                       const payload = await readJsonBody(req);
+
+                      if (route === '/api/wiki/subject') {
+                        const name = String(payload.name ?? '').trim();
+                        const color = String(payload.color ?? 'blue');
+                        if (!name) throw badRequest('A subject name is required.');
+                        if (!COLORS.has(color)) throw badRequest('Pick one of the subject colours.');
+
+                        const file = path.resolve(root, SUBJECTS_FILE);
+                        const list = await readSubjects(file);
+
+                        const id = slugify(name);
+                        if (!SLUG_PATTERN.test(id)) {
+                          throw badRequest('That name needs at least one letter or number.');
+                        }
+                        if (list.some((entry) => entry.id === id)) {
+                          throw badRequest(`A subject called “${name}” already exists.`);
+                        }
+
+                        list.push({
+                          id,
+                          name,
+                          color,
+                          order: list.length + 1,
+                        });
+
+                        await fs.mkdir(path.dirname(file), { recursive: true });
+                        await fs.writeFile(file, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+
+                        return sendJson(res, 200, { ok: true, id, name, color });
+                      }
+
                       const title = String(payload.title ?? '').trim();
                       const requested = String(payload.slug ?? '').trim();
                       const slug = slugify(requested || title);
+                      const subject = String(payload.subject ?? '').trim();
 
-                      if (!title) throw Object.assign(new Error('A title is required.'), { status: 400 });
+                      if (!title) throw badRequest('A title is required.');
                       if ((requested && !SLUG_PATTERN.test(requested)) || !SLUG_PATTERN.test(slug)) {
-                        throw Object.assign(
-                          new Error('The slug may only use lowercase letters, numbers and hyphens.'),
-                          { status: 400 },
-                        );
+                        throw badRequest('The slug may only use lowercase letters, numbers and hyphens.');
+                      }
+                      if (subject) {
+                        if (!SLUG_PATTERN.test(subject)) throw badRequest('That subject is not valid.');
+
+                        const subjects = await readSubjects(path.resolve(root, SUBJECTS_FILE));
+                        if (!subjects.some((entry) => entry.id === subject)) {
+                          throw badRequest('That subject does not exist yet.');
+                        }
                       }
 
                       const directory = path.resolve(root, CONTENT_DIR);
                       const file = path.resolve(directory, `${slug}.md`);
                       if (!file.startsWith(directory + path.sep)) {
-                        throw Object.assign(new Error('That slug is not allowed.'), { status: 400 });
+                        throw badRequest('That slug is not allowed.');
                       }
 
-                      // Keep the page's place in the sidebar when editing.
+                      // Keep the note's place in the sidebar when editing, and
+                      // never overwrite an existing note from the "new page" form.
                       let order = 100;
+                      let exists = false;
                       try {
                         const previous = await fs.readFile(file, 'utf8');
+                        exists = true;
                         const match = /^order:\s*(\d+)\s*$/m.exec(previous);
                         if (match) order = Number(match[1]);
                       } catch {
                         // New page.
+                      }
+
+                      const originalSlug = String(payload.originalSlug ?? '').trim();
+                      const renaming = Boolean(originalSlug) && originalSlug !== slug;
+                      const ownsFile = payload.overwrite === true && !renaming;
+
+                      if (exists && !ownsFile) {
+                        throw badRequest('A page with that slug already exists. Open it and use Edit instead.', 409);
                       }
 
                       await fs.mkdir(directory, { recursive: true });
@@ -140,6 +235,7 @@ export default function wikiEditor() {
                           title,
                           description: String(payload.description ?? '').trim(),
                           tags: normalizeTags(payload.tags),
+                          subject,
                           body: String(payload.body ?? ''),
                           order,
                         }),
@@ -149,7 +245,7 @@ export default function wikiEditor() {
                       return sendJson(res, 200, { ok: true, slug, file: `${CONTENT_DIR}/${slug}.md` });
                     } catch (error) {
                       const status = typeof error?.status === 'number' ? error.status : 500;
-                      return sendJson(res, status, { error: error?.message ?? 'Could not save the page.' });
+                      return sendJson(res, status, { error: error?.message ?? 'Could not save.' });
                     }
                   });
                 },

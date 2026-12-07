@@ -1,8 +1,8 @@
 # HSC Wiki
 
-A small, good-looking wiki built with [Astro](https://astro.build). Pages are Markdown files, and
-every page has an **Edit page** button: the editor previews as you type and saves straight back to
-`src/content/wiki/`.
+A light, Notion-style wiki built with [Astro](https://astro.build). The home screen is a grid of
+coloured subject cards; every note has an **Edit** button that opens a Notion-like editor with a live
+Markdown preview, and saving writes the file straight back to the repo.
 
 ```bash
 bun install
@@ -10,19 +10,32 @@ bun run dev      # http://localhost:4321
 bun run build    # static site in dist/
 ```
 
-## Adding a page
+## Adding a subject
 
-- **In the browser:** click **New page**, write, press **Save page** (or `Ctrl`/`Cmd` + `S`).
-  The file is written to `src/content/wiki/<slug>.md` and the page is live immediately.
+Click **Add subject** on the home screen (or the **+** beside *Library* in the sidebar), name it,
+pick one of the eight colours, and press **Create subject**.
+
+Subjects live in `src/content/subjects.json`:
+
+```json
+[{ "id": "psychology", "name": "Psychology", "color": "pink", "order": 1 }]
+```
+
+## Adding a note
+
+- **In the browser:** **New page** → choose a subject → write → **Save page**
+  (`Ctrl`/`Cmd` + `S`). The file lands in `src/content/wiki/<slug>.md` and the note appears under
+  its subject immediately.
 - **By hand:** add a Markdown file to `src/content/wiki/`. The file name is the URL:
   `calculus.md` becomes `/wiki/calculus`.
 
 ```md
 ---
-title: 'Mathematics Advanced — Calculus'
-description: 'Derivatives, integrals and the mistakes worth avoiding.'
+title: 'Differentiation rules'
+description: 'The rules worth memorising, and when each one applies.'
 tags:
-  - mathematics
+  - calculus
+subject: mathematics
 updated: 2026-12-07
 order: 1
 ---
@@ -32,41 +45,48 @@ order: 1
 Write here.
 ```
 
-| Field         | Required | Notes                                    |
-| ------------- | -------- | ---------------------------------------- |
-| `title`       | Yes      | Page heading and sidebar label.          |
-| `description` | No       | Shown on the home page.                  |
-| `tags`        | No       | Labels on the page and in the sidebar.   |
-| `updated`     | No       | Date in the page header.                 |
-| `order`       | No       | Sidebar position (lower comes first).    |
-| `draft`       | No       | `true` keeps the page out of the build.  |
+| Field         | Required | Notes                                        |
+| ------------- | -------- | -------------------------------------------- |
+| `title`       | Yes      | Note heading and sidebar label.              |
+| `description` | No       | Shown under the title and on the home page.  |
+| `tags`        | No       | Small labels under the title.                |
+| `subject`     | No       | `id` from `subjects.json`.                   |
+| `updated`     | No       | Date in the note header.                     |
+| `order`       | No       | Ordering within a subject.                   |
+| `draft`       | No       | `true` keeps the note out of the build.      |
 
 ## How saving works
 
-`src/integrations/wiki-editor.mjs` adds a dev-only `POST /api/wiki/save` endpoint to the Astro dev
-server, writes the frontmatter for you, and preserves the page's `order` when you edit it. It is
-disabled outside `astro dev`, so a static deploy is read-only: the editor then offers **Download .md**,
-and you commit the file.
+`src/integrations/wiki-editor.mjs` adds two dev-only endpoints to the Astro dev server:
+
+- `POST /api/wiki/save` — writes a note's Markdown and frontmatter, keeping its existing `order`.
+- `POST /api/wiki/subject` — appends a subject to `subjects.json`.
+
+They exist only under `astro dev`, so a static deploy is read-only: the editor then offers
+**Download .md** and tells you where to put the file.
 
 ## Project structure
 
 ```
 src/
-  content.config.ts        wiki collection schema
-  content/wiki/            the pages (Markdown)
-  components/Sidebar.astro navigation, search
-  components/WikiEditor.astro  editor, live preview, save
-  integrations/wiki-editor.mjs dev save endpoint
-  layouts/BaseLayout.astro shell, mobile nav, TOC column
-  lib/                     collection queries, frontmatter helpers
-  pages/index.astro        home
-  pages/wiki/[...slug].astro  a page
-  pages/new.astro          new page
-  pages/edit/[...slug].astro  edit page
-  styles/global.css        the theme
+  content.config.ts             notes + subjects collections
+  content/wiki/                 the notes (Markdown)
+  content/subjects.json         subjects and their colours
+  components/Sidebar.astro      library, note tree, search
+  components/WikiEditor.astro   editor, live preview, save
+  integrations/wiki-editor.mjs  dev save endpoints
+  layouts/BaseLayout.astro      framed app shell
+  lib/                          collection queries, palette, frontmatter
+  pages/index.astro             subject grid + recent notes
+  pages/subjects/[slug].astro   one subject
+  pages/subjects/new.astro      add a subject
+  pages/wiki/[...slug].astro    a note
+  pages/new.astro               new note
+  pages/edit/[...slug].astro    edit note
+  styles/global.css             the theme
 ```
 
 ## Deploying
 
-`bun run build` produces a static site in `dist/` — put it on any static host. Pages are read-only in
+`bun run build` produces a static site in `dist/` — put it on any static host. Notes are read-only in
 that build, so add them locally (or with the dev editor) and deploy again.

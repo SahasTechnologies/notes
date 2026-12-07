@@ -1,21 +1,23 @@
 ---
 import '../styles/global.css';
 import Sidebar from '../components/Sidebar.astro';
+import { getSubjects } from '../lib/subjects';
 import { getWikiPages } from '../lib/wiki';
 
 interface Props {
   title: string;
   description?: string;
-  /** id of the page being viewed, used for the active sidebar item */
+  /** id of the open note, for the active sidebar item */
   current?: string;
-  /** wider content column, used by the editor */
+  /** id of the open subject */
+  section?: string;
+  /** wider column, used by the editor */
   wide?: boolean;
 }
 
-const { title, description = '', current, wide = false } = Astro.props;
-const pages = await getWikiPages();
+const { title, description = '', current, section, wide = false } = Astro.props;
+const [subjects, pages] = await Promise.all([getSubjects(), getWikiPages()]);
 const siteName = 'HSC Wiki';
-const hasToc = Astro.slots.has('toc');
 const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
 ---
 
@@ -35,7 +37,7 @@ const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
     <a class="skip-link" href="#content">Skip to content</a>
 
     <div class="shell">
-      <Sidebar pages={pages} current={current} />
+      <Sidebar subjects={subjects} pages={pages} current={current} section={section} />
       <button class="scrim" type="button" aria-label="Close navigation" data-nav-close></button>
 
       <div class="main">
@@ -48,7 +50,7 @@ const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
             aria-controls="sidebar"
             data-nav-toggle
           >
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
           </button>
@@ -56,17 +58,8 @@ const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
           <a class="btn btn--primary btn--sm" href="/new">New</a>
         </header>
 
-        <main id="content" class:list={['content', { 'content--wide': wide, 'content--with-toc': hasToc }]}>
-          <div class="content-grid">
-            <div class="content-main">
-              <slot />
-            </div>
-            {hasToc && (
-              <aside class="toc" aria-label="On this page">
-                <slot name="toc" />
-              </aside>
-            )}
-          </div>
+        <main id="content" class:list={['content', { 'content--wide': wide }]}>
+          <slot />
         </main>
       </div>
     </div>

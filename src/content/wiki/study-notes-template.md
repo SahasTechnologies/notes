@@ -1,14 +1,14 @@
 ---
-title: 'Study notes template'
-description: 'Copy this page when you start notes for a new topic.'
+title: "Study notes template"
+description: "Copy this note when you start notes for a new topic."
 tags:
-  - template
-  - meta
+  - "template"
+subject: "study-skills"
 updated: 2026-12-07
 order: 3
 ---
 
-> Open this page, press **Edit page**, change the title and slug, and you have a new page in the
+> Open this note, press **Edit**, change the title, subject and slug, and you have a new page in the
 > same shape. Nothing here is graded — delete whatever does not help.
 
 ## The big idea
@@ -19,7 +19,7 @@ Two or three sentences. What is this topic actually about, in the words you woul
 
 | Term | Meaning |
 | ---- | ------- |
-|      |         |
+|testin| nothin' |
 |      |         |
 
 ## Worked example

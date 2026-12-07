@@ -1,67 +1,94 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { getSubjects } from '../lib/subjects';
 import { formatDate, getWikiPages } from '../lib/wiki';
 
-const pages = await getWikiPages();
-const start = pages[0];
-const updated = pages.map((page) => page.updated).filter((date): date is Date => Boolean(date));
-const latest = updated.sort((a, b) => b.getTime() - a.getTime())[0];
+const [subjects, pages] = await Promise.all([getSubjects(), getWikiPages()]);
+
+const styles = new Map(subjects.map((subject) => [subject.id, subject.style]));
+const subjectName = (id?: string) => subjects.find((subject) => subject.id === id)?.name ?? 'Unsorted';
+
+const recent = pages
+  .filter((page) => page.updated)
+  .sort((a, b) => (b.updated?.getTime() ?? 0) - (a.updated?.getTime() ?? 0))
+  .slice(0, 5);
+
+const noteLabel = (count: number) => (count === 0 ? 'No notes yet' : `${count} ${count === 1 ? 'note' : 'notes'}`);
 ---
 
-<BaseLayout title="HSC Wiki" description="A wiki for HSC study notes, summaries and past-paper walkthroughs.">
-  <section class="hero">
-    <p class="eyebrow">Higher School Certificate</p>
-    <h1 class="hero-title">Notes you actually<br /><em>come back to.</em></h1>
-    <p class="lede">
-      A calm home for subject summaries, formulas and the explanations worth keeping. Every page is a
-      Markdown file — quick to write, easy to search, and yours to shape.
+<BaseLayout
+  title="HSC Wiki"
+  description="A calm place for HSC study notes, grouped by subject."
+  section="home"
+>
+  <header class="page-head">
+    <h1 class="page-title">Subjects</h1>
+    <p class="page-sub">
+      {pages.length} {pages.length === 1 ? 'note' : 'notes'} across {subjects.length} subjects. Pick one, or start a
+      subject of your own.
     </p>
-    <div class="hero-actions">
-      {start && (
-        <a class="btn btn--primary" href={`/wiki/${start.id}`}>Start here</a>
-      )}
-      <a class="btn" href="/new">Write a page</a>
-    </div>
-    <p class="hero-meta">
-      {pages.length} {pages.length === 1 ? 'page' : 'pages'}
-      {latest && <> · last updated {formatDate(latest)}</>}
-    </p>
-  </section>
+  </header>
 
-  <section class="section" aria-labelledby="all-pages">
-    <div class="section-head">
-      <h2 id="all-pages">All pages</h2>
-      <a class="section-link" href="/new">Add one</a>
-    </div>
+  <div class="subject-grid">
+    {
+      subjects.map((subject) => (
+        <a class="subject-card" href={`/subjects/${subject.id}`} style={subject.style}>
+          <span class="subject-band" aria-hidden="true" />
+          <span class="subject-body">
+            <span class="subject-card-title">{subject.name}</span>
+            <span class="subject-card-meta">{noteLabel(subject.count)}</span>
+          </span>
+        </a>
+      ))
+    }
 
-    {pages.length === 0 ? (
+    <a class="subject-card subject-card--new" href="/subjects/new">
+      <span class="subject-body">
+        <span class="subject-card-plus" aria-hidden="true">+</span>
+        <span class="subject-card-title">Add subject</span>
+        <span class="subject-card-meta">Name it, pick a colour</span>
+      </span>
+    </a>
+  </div>
+
+  {
+    subjects.length === 0 && (
       <div class="empty-state">
-        <p>The wiki is empty. Your first page is one click away.</p>
-        <a class="btn btn--primary" href="/new">Create the first page</a>
+        <p>No subjects yet.</p>
+        <a class="btn btn--primary btn--sm" href="/subjects/new">Create your first subject</a>
       </div>
-    ) : (
-      <ul class="cards">
-        {
-          pages.map((page) => (
-            <li class="card">
-              <a class="card-link" href={`/wiki/${page.id}`}>
-                <h3>{page.title}</h3>
-                {page.description && <p>{page.description}</p>}
-                <span class="card-foot">
-                  <span class="tags">
-                    {page.tags.map((tag) => (
-                      <span class="tag">{tag}</span>
-                    ))}
-                  </span>
-                  {page.updated && (
-                    <time datetime={page.updated.toISOString()}>{formatDate(page.updated)}</time>
-                  )}
+    )
+  }
+
+  <section class="section">
+    <div class="section-head">
+      <h2 class="section-title">Recently updated</h2>
+      <a class="section-link" href="/new">New page</a>
+    </div>
+
+    {
+      recent.length > 0 ? (
+        <ul class="note-list">
+          {recent.map((page) => (
+            <li>
+              <a class="note-row" href={`/wiki/${page.id}`}>
+                <span class="note-dot" style={styles.get(page.subject ?? '')} aria-hidden="true" />
+                <span class="note-row-main">
+                  <span class="note-row-title">{page.title}</span>
+                  {page.description && <span class="note-row-desc">{page.description}</span>}
                 </span>
+                <span class="note-row-meta">{subjectName(page.subject)}</span>
               </a>
             </li>
-          ))
-        }
-      </ul>
-    )}
+          ))}
+        </ul>
+      ) : (
+        <p class="muted">Nothing written yet. Your first page is one click away.</p>
+      )
+    }
   </section>
+
+  <p class="home-foot">
+    Notes are plain Markdown in <code>src/content/wiki</code>. Every page has an edit button.
+  </p>
 </BaseLayout>

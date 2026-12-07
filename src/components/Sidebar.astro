@@ -1,102 +1,165 @@
 ---
+import { colorStyle } from '../lib/palette';
+import type { Subject } from '../lib/subjects';
 import type { WikiPage } from '../lib/wiki';
 
 interface Props {
+  subjects: Subject[];
   pages: WikiPage[];
   current?: string;
+  section?: string;
 }
 
-const { pages, current } = Astro.props;
-const start = pages[0];
+const { subjects, pages, current, section } = Astro.props;
+const loose = pages.filter((page) => !subjects.some((subject) => subject.id === page.subject));
+const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id);
 ---
 
 <aside class="sidebar" id="sidebar">
   <a class="brand" href="/">
     <span class="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
         <path d="M4 5.5h6a2 2 0 0 1 2 2v11a2 2 0 0 0-2-2H4z" />
         <path d="M20 5.5h-6a2 2 0 0 0-2 2v11a2 2 0 0 1 2-2h6z" />
       </svg>
     </span>
-    <span class="brand-text">
-      <span class="brand-name">HSC Wiki</span>
-      <span class="brand-sub">Study notes &amp; summaries</span>
-    </span>
+    <span class="brand-name">HSC Wiki</span>
   </a>
 
-  <a class="btn btn--primary btn--block btn--new" href="/new">
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+  <a class="btn btn--primary btn--block new-page" href="/new">
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
     </svg>
     New page
   </a>
 
   <div class="search">
-    <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
       <circle cx="11" cy="11" r="6.5" />
       <path d="m16 16 4 4" />
     </svg>
-    <input
-      id="wiki-search"
-      type="search"
-      placeholder="Search pages"
-      autocomplete="off"
-      aria-label="Search pages"
-    />
+    <input id="wiki-search" type="search" placeholder="Search" autocomplete="off" aria-label="Search notes" />
     <kbd class="search-key">/</kbd>
   </div>
 
-  <nav class="nav" aria-label="Wiki pages">
-    <p class="nav-label">Pages</p>
-    <ul class="nav-list" id="wiki-nav">
+  <nav class="nav" aria-label="Library" data-nav>
+    <div class="nav-label-row">
+      <span class="nav-label">Library</span>
+      <a class="icon-btn" href="/subjects/new" aria-label="Add a subject" title="Add a subject">+</a>
+    </div>
+
+    <ul class="subject-list">
+      {
+        subjects.map((subject) => (
+          <li>
+            <a
+              class:list={['subject-row', { 'is-active': section === subject.id }]}
+              href={`/subjects/${subject.id}`}
+            >
+              <span class="subject-dot" style={subject.style} aria-hidden="true" />
+              <span class="subject-name">{subject.name}</span>
+              <span class="subject-count">{subject.count}</span>
+            </a>
+
+            {section === subject.id && subject.pages.length > 0 && (
+              <ul class="subpage-list">
+                {subject.pages.map((page) => (
+                  <li>
+                    <a
+                      class:list={['subpage', { 'is-active': current === page.id }]}
+                      href={`/wiki/${page.id}`}
+                      aria-current={current === page.id ? 'page' : undefined}
+                    >
+                      <span class="subpage-dot" style={subject.style} aria-hidden="true" />
+                      <span class="subpage-title">{page.title}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))
+      }
+    </ul>
+
+    {
+      loose.length > 0 && (
+        <>
+          <p class="nav-label nav-label--spaced">Pages</p>
+          <ul class="subject-list">
+            {loose.map((page) => (
+              <li>
+                <a class:list={['subpage', 'subpage--top', { 'is-active': current === page.id }]} href={`/wiki/${page.id}`}>
+                  <span class="subpage-dot subpage-dot--empty" aria-hidden="true" />
+                  <span class="subpage-title">{page.title}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+
+  </nav>
+
+  <div class="search-results" data-results hidden>
+    <p class="nav-label">Search</p>
+    <ul class="subject-list">
       {
         pages.map((page) => (
-          <li class="nav-item">
-            <a
-              class:list={['nav-link', { 'is-active': page.id === current }]}
-              href={`/wiki/${page.id}`}
-              aria-current={page.id === current ? 'page' : undefined}
-            >
-              <span class="nav-title">{page.title}</span>
-              {page.tags.length > 0 && <span class="nav-tags">{page.tags.join(' · ')}</span>}
+          <li data-search-row data-search={`${page.title} ${page.description} ${page.tags.join(' ')}`.toLowerCase()}>
+            <a class="result-row" href={`/wiki/${page.id}`}>
+              <span
+                class="subject-dot"
+                style={colorStyle(subjectOf(page.subject)?.color)}
+                aria-hidden="true"
+              />
+              <span class="result-text">
+                <span class="result-title">{page.title}</span>
+                <span class="result-sub">{subjectOf(page.subject)?.name ?? 'Unsorted'}</span>
+              </span>
             </a>
           </li>
         ))
       }
     </ul>
-    <p class="nav-empty" id="wiki-nav-empty" hidden>No pages match that search.</p>
-  </nav>
+    <p class="nav-empty" data-results-empty hidden>No notes match that search.</p>
+  </div>
 
   <div class="sidebar-foot">
-    <p>
-      {start ? <a href={`/wiki/${start.id}`}>Start here</a> : <a href="/new">Create the first page</a>}
-      <span aria-hidden="true">·</span>
-      <a href="/new">Add a page</a>
-    </p>
-    <p class="sidebar-note">Pages live as Markdown in <code>src/content/wiki</code>.</p>
+    <a href="/subjects/new">New subject</a>
+    <span class="dot-sep" aria-hidden="true">·</span>
+    <a href="/new">New page</a>
   </div>
 </aside>
 
 <script>
   const input = document.querySelector<HTMLInputElement>('#wiki-search');
-  const list = document.querySelector<HTMLElement>('#wiki-nav');
-  const empty = document.querySelector<HTMLElement>('#wiki-nav-empty');
+  const nav = document.querySelector<HTMLElement>('[data-nav]');
+  const results = document.querySelector<HTMLElement>('[data-results]');
+  const empty = document.querySelector<HTMLElement>('[data-results-empty]');
 
-  if (input && list) {
-    const items = Array.from(list.querySelectorAll<HTMLElement>('.nav-item'));
+  if (input && results) {
+    const rows = Array.from(results.querySelectorAll<HTMLElement>('[data-search-row]'));
 
-    input.addEventListener('input', () => {
+    const filter = () => {
       const query = input.value.trim().toLowerCase();
-      let matches = 0;
+      const searching = query.length > 0;
 
-      for (const item of items) {
-        const hit = query === '' || (item.textContent ?? '').toLowerCase().includes(query);
-        item.hidden = !hit;
-        if (hit) matches += 1;
+      if (nav) nav.hidden = searching;
+      results.hidden = !searching;
+      if (!searching) return;
+
+      let shown = 0;
+      for (const row of rows) {
+        const hit = (row.dataset.search ?? '').includes(query);
+        row.hidden = !hit;
+        if (hit) shown += 1;
       }
+      if (empty) empty.hidden = shown > 0;
+    };
 
-      if (empty) empty.hidden = matches > 0;
-    });
+    input.addEventListener('input', filter);
 
     document.addEventListener('keydown', (event) => {
       const active = document.activeElement;
@@ -104,6 +167,11 @@ const start = pages[0];
       if (event.key === '/' && !typing) {
         event.preventDefault();
         input.focus();
+      }
+      if (event.key === 'Escape' && document.activeElement === input) {
+        input.value = '';
+        filter();
+        input.blur();
       }
     });
   }
