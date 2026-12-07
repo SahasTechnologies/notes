@@ -1,0 +1,110 @@
+---
+import type { WikiPage } from '../lib/wiki';
+
+interface Props {
+  pages: WikiPage[];
+  current?: string;
+}
+
+const { pages, current } = Astro.props;
+const start = pages[0];
+---
+
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="/">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+        <path d="M4 5.5h6a2 2 0 0 1 2 2v11a2 2 0 0 0-2-2H4z" />
+        <path d="M20 5.5h-6a2 2 0 0 0-2 2v11a2 2 0 0 1 2-2h6z" />
+      </svg>
+    </span>
+    <span class="brand-text">
+      <span class="brand-name">HSC Wiki</span>
+      <span class="brand-sub">Study notes &amp; summaries</span>
+    </span>
+  </a>
+
+  <a class="btn btn--primary btn--block btn--new" href="/new">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+    New page
+  </a>
+
+  <div class="search">
+    <svg class="search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4 4" />
+    </svg>
+    <input
+      id="wiki-search"
+      type="search"
+      placeholder="Search pages"
+      autocomplete="off"
+      aria-label="Search pages"
+    />
+    <kbd class="search-key">/</kbd>
+  </div>
+
+  <nav class="nav" aria-label="Wiki pages">
+    <p class="nav-label">Pages</p>
+    <ul class="nav-list" id="wiki-nav">
+      {
+        pages.map((page) => (
+          <li class="nav-item">
+            <a
+              class:list={['nav-link', { 'is-active': page.id === current }]}
+              href={`/wiki/${page.id}`}
+              aria-current={page.id === current ? 'page' : undefined}
+            >
+              <span class="nav-title">{page.title}</span>
+              {page.tags.length > 0 && <span class="nav-tags">{page.tags.join(' · ')}</span>}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="nav-empty" id="wiki-nav-empty" hidden>No pages match that search.</p>
+  </nav>
+
+  <div class="sidebar-foot">
+    <p>
+      {start ? <a href={`/wiki/${start.id}`}>Start here</a> : <a href="/new">Create the first page</a>}
+      <span aria-hidden="true">·</span>
+      <a href="/new">Add a page</a>
+    </p>
+    <p class="sidebar-note">Pages live as Markdown in <code>src/content/wiki</code>.</p>
+  </div>
+</aside>
+
+<script>
+  const input = document.querySelector<HTMLInputElement>('#wiki-search');
+  const list = document.querySelector<HTMLElement>('#wiki-nav');
+  const empty = document.querySelector<HTMLElement>('#wiki-nav-empty');
+
+  if (input && list) {
+    const items = Array.from(list.querySelectorAll<HTMLElement>('.nav-item'));
+
+    input.addEventListener('input', () => {
+      const query = input.value.trim().toLowerCase();
+      let matches = 0;
+
+      for (const item of items) {
+        const hit = query === '' || (item.textContent ?? '').toLowerCase().includes(query);
+        item.hidden = !hit;
+        if (hit) matches += 1;
+      }
+
+      if (empty) empty.hidden = matches > 0;
+    });
+
+    document.addEventListener('keydown', (event) => {
+      const active = document.activeElement;
+      const typing = active instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      if (event.key === '/' && !typing) {
+        event.preventDefault();
+        input.focus();
+      }
+    });
+  }
+</script>

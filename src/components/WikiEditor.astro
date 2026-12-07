@@ -1,0 +1,287 @@
+---
+interface Props {
+  mode: 'new' | 'edit';
+  slug: string;
+  title: string;
+  description: string;
+  tags: string[];
+  body: string;
+}
+
+const { mode, slug, title, description, tags, body } = Astro.props;
+const cancelHref = mode === 'new' ? '/' : `/wiki/${slug}`;
+---
+
+<div class="editor" data-editor>
+  <div class="editor-head">
+    <p class="eyebrow">{mode === 'new' ? 'Draft a new page' : `Editing · ${slug}`}</p>
+    <h1>{mode === 'new' ? 'New page' : 'Edit page'}</h1>
+    <p class="lede">
+      Write in Markdown. Saving writes a real file into <code>src/content/wiki/</code> and the page appears
+      in the sidebar right away.
+    </p>
+  </div>
+
+  <form class="editor-form" data-editor-form novalidate>
+    <div class="editor-grid">
+      <label class="field field--wide">
+        <span class="field-label">Title</span>
+        <input
+          name="title"
+          type="text"
+          value={title}
+          placeholder="Mathematics Advanced — Calculus"
+          autocomplete="off"
+          required
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Slug <em>the page URL</em></span>
+        <input
+          name="slug"
+          type="text"
+          value={slug}
+          placeholder="mathematics-advanced-calculus"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Tags <em>comma separated</em></span>
+        <input name="tags" type="text" value={tags.join(', ')} placeholder="mathematics, revision" autocomplete="off" />
+      </label>
+
+      <label class="field field--wide">
+        <span class="field-label">Summary <em>one line, shown on the home page</em></span>
+        <input
+          name="description"
+          type="text"
+          value={description}
+          placeholder="What this page covers"
+          autocomplete="off"
+        />
+      </label>
+    </div>
+
+    <div class="editor-toolbar">
+      <div class="editor-tabs" role="tablist" aria-label="Editor view">
+        <button type="button" class="tab is-active" data-pane="write" role="tab" aria-selected="true">Write</button>
+        <button type="button" class="tab" data-pane="split" role="tab" aria-selected="false">Split</button>
+        <button type="button" class="tab" data-pane="preview" role="tab" aria-selected="false">Preview</button>
+      </div>
+      <span class="editor-count" data-count></span>
+    </div>
+
+    <div class="editor-panes" data-panes="write">
+      <div class="pane pane--write">
+        <textarea name="body" data-body spellcheck="false" placeholder="## Start writing">{body}</textarea>
+      </div>
+      <div class="pane pane--preview">
+        <div class="prose" data-preview></div>
+      </div>
+    </div>
+
+    <div class="editor-actions">
+      <a class="btn btn--ghost" href={cancelHref}>Cancel</a>
+      <span class="editor-actions-spacer"></span>
+      <button class="btn" type="button" data-download>Download .md</button>
+      <button class="btn btn--primary" type="submit">Save page</button>
+    </div>
+
+    <p class="editor-status" data-status role="status" aria-live="polite"></p>
+  </form>
+</div>
+
+<script>
+  import { Marked } from 'marked';
+  import { buildMarkdown, slugify } from '../lib/markdown';
+
+  const root = document.querySelector<HTMLElement>('[data-editor]');
+  const form = root?.querySelector<HTMLFormElement>('[data-editor-form]');
+
+  const titleInput = form?.querySelector<HTMLInputElement>('[name="title"]');
+  const slugInput = form?.querySelector<HTMLInputElement>('[name="slug"]');
+  const tagsInput = form?.querySelector<HTMLInputElement>('[name="tags"]');
+  const descriptionInput = form?.querySelector<HTMLInputElement>('[name="description"]');
+  const bodyInput = form?.querySelector<HTMLTextAreaElement>('[data-body]');
+
+  const preview = root?.querySelector<HTMLElement>('[data-preview]');
+  const panes = root?.querySelector<HTMLElement>('[data-panes]');
+  const status = root?.querySelector<HTMLElement>('[data-status]');
+  const count = root?.querySelector<HTMLElement>('[data-count]');
+  const downloadButton = root?.querySelector<HTMLButtonElement>('[data-download]');
+
+  if (form && root && titleInput && slugInput && bodyInput && preview && panes && status) {
+    const markdown = new Marked({ gfm: true });
+    let slugTouched = slugInput.value.trim().length > 0;
+    let dirty = false;
+    let timer: number | undefined;
+
+    const setStatus = (message: string, tone: '' | 'ok' | 'warn' | 'error' = '') => {
+      status.textContent = message;
+      status.className = tone ? `editor-status is-${tone}` : 'editor-status';
+    };
+
+    const fields = () => ({
+      title: titleInput.value.trim(),
+      slug: slugify(slugInput.value || titleInput.value),
+      description: descriptionInput?.value.trim() ?? '',
+      tags: (tagsInput?.value ?? '')
+        .split(',')
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+      body: bodyInput.value,
+    });
+
+    const render = () => {
+      preview.innerHTML = markdown.parse(bodyInput.value) as string;
+      if (count) {
+        const words = bodyInput.value.trim().split(/\s+/).filter(Boolean).length;
+        count.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+      }
+    };
+
+    const scheduleRender = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(render, 120);
+    };
+
+    titleInput.addEventListener('input', () => {
+      if (!slugTouched) slugInput.value = slugify(titleInput.value);
+      dirty = true;
+    });
+
+    slugInput.addEventListener('input', () => {
+      slugTouched = slugInput.value.trim().length > 0;
+      dirty = true;
+    });
+
+    [descriptionInput, tagsInput].forEach((input) =>
+      input?.addEventListener('input', () => {
+        dirty = true;
+      }),
+    );
+
+    bodyInput.addEventListener('input', () => {
+      dirty = true;
+      scheduleRender();
+    });
+
+    bodyInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      const { selectionStart, selectionEnd, value } = bodyInput;
+      bodyInput.value = `${value.slice(0, selectionStart)}  ${value.slice(selectionEnd)}`;
+      bodyInput.selectionStart = bodyInput.selectionEnd = selectionStart + 2;
+      dirty = true;
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-pane]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const view = tab.dataset.pane ?? 'write';
+        panes.dataset.panes = view;
+
+        root.querySelectorAll<HTMLButtonElement>('[data-pane]').forEach((other) => {
+          const active = other === tab;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-selected', String(active));
+        });
+
+        if (view !== 'write') render();
+        if (view !== 'preview') bodyInput.focus();
+      });
+    });
+
+    const download = () => {
+      const data = fields();
+      const file = buildMarkdown(data);
+      const blob = new Blob([file], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${data.slug || 'untitled'}.md`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setStatus(`Downloaded ${data.slug || 'untitled'}.md — drop it into src/content/wiki/ to publish it.`, 'ok');
+    };
+
+    downloadButton?.addEventListener('click', download);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const data = fields();
+
+      if (!data.title) {
+        setStatus('A title is required.', 'error');
+        titleInput.focus();
+        return;
+      }
+      if (!data.slug) {
+        setStatus('A slug is required.', 'error');
+        slugInput.focus();
+        return;
+      }
+
+      setStatus('Saving…');
+
+      try {
+        const response = await fetch('/api/wiki/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+
+        const result = (await response.json().catch(() => ({}))) as { ok?: boolean; slug?: string; error?: string };
+
+        if (!response.ok || !result.ok) {
+          const reason = new Error(result.error || 'The editor server is not available here.');
+          (reason as Error & { status?: number }).status = response.status;
+          throw reason;
+        }
+
+        dirty = false;
+        setStatus('Saved. Opening the page…', 'ok');
+
+        // The dev server reloads the content collection a moment after the
+        // file lands, so give the new route a chance to exist before opening it.
+        const target = `/wiki/${result.slug}`;
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          const check = await fetch(target, { method: 'GET' });
+          if (check.ok) break;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        window.location.assign(target);
+      } catch (error) {
+        const status = (error as Error & { status?: number }).status;
+        const offline = status === 404 || status === 405 || error instanceof TypeError;
+
+        if (offline) {
+          setStatus(
+            'No local editor server here, so the page cannot be written to disk. Use “Download .md”, then drop the file into src/content/wiki/.',
+            'warn',
+          );
+          downloadButton?.classList.add('is-prompted');
+        } else {
+          setStatus(error instanceof Error ? error.message : 'Could not save the page.', 'error');
+        }
+      }
+    });
+
+    window.addEventListener('beforeunload', (event) => {
+      if (!dirty) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
+
+    window.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    render();
+  }
+</script>

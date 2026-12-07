@@ -1,0 +1,67 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { formatDate, getWikiPages } from '../lib/wiki';
+
+const pages = await getWikiPages();
+const start = pages[0];
+const updated = pages.map((page) => page.updated).filter((date): date is Date => Boolean(date));
+const latest = updated.sort((a, b) => b.getTime() - a.getTime())[0];
+---
+
+<BaseLayout title="HSC Wiki" description="A wiki for HSC study notes, summaries and past-paper walkthroughs.">
+  <section class="hero">
+    <p class="eyebrow">Higher School Certificate</p>
+    <h1 class="hero-title">Notes you actually<br /><em>come back to.</em></h1>
+    <p class="lede">
+      A calm home for subject summaries, formulas and the explanations worth keeping. Every page is a
+      Markdown file — quick to write, easy to search, and yours to shape.
+    </p>
+    <div class="hero-actions">
+      {start && (
+        <a class="btn btn--primary" href={`/wiki/${start.id}`}>Start here</a>
+      )}
+      <a class="btn" href="/new">Write a page</a>
+    </div>
+    <p class="hero-meta">
+      {pages.length} {pages.length === 1 ? 'page' : 'pages'}
+      {latest && <> · last updated {formatDate(latest)}</>}
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="all-pages">
+    <div class="section-head">
+      <h2 id="all-pages">All pages</h2>
+      <a class="section-link" href="/new">Add one</a>
+    </div>
+
+    {pages.length === 0 ? (
+      <div class="empty-state">
+        <p>The wiki is empty. Your first page is one click away.</p>
+        <a class="btn btn--primary" href="/new">Create the first page</a>
+      </div>
+    ) : (
+      <ul class="cards">
+        {
+          pages.map((page) => (
+            <li class="card">
+              <a class="card-link" href={`/wiki/${page.id}`}>
+                <h3>{page.title}</h3>
+                {page.description && <p>{page.description}</p>}
+                <span class="card-foot">
+                  <span class="tags">
+                    {page.tags.map((tag) => (
+                      <span class="tag">{tag}</span>
+                    ))}
+                  </span>
+                  {page.updated && (
+                    <time datetime={page.updated.toISOString()}>{formatDate(page.updated)}</time>
+                  )}
+                </span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    )}
+  </section>
+</BaseLayout>

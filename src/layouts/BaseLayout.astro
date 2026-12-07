@@ -1,0 +1,91 @@
+---
+import '../styles/global.css';
+import Sidebar from '../components/Sidebar.astro';
+import { getWikiPages } from '../lib/wiki';
+
+interface Props {
+  title: string;
+  description?: string;
+  /** id of the page being viewed, used for the active sidebar item */
+  current?: string;
+  /** wider content column, used by the editor */
+  wide?: boolean;
+}
+
+const { title, description = '', current, wide = false } = Astro.props;
+const pages = await getWikiPages();
+const siteName = 'HSC Wiki';
+const hasToc = Astro.slots.has('toc');
+const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    {description && <meta name="description" content={description} />}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={Astro.url.pathname} />
+    <meta property="og:title" content={pageTitle} />
+    {description && <meta property="og:description" content={description} />}
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to content</a>
+
+    <div class="shell">
+      <Sidebar pages={pages} current={current} />
+      <button class="scrim" type="button" aria-label="Close navigation" data-nav-close></button>
+
+      <div class="main">
+        <header class="mobile-bar">
+          <button
+            class="mobile-toggle"
+            type="button"
+            aria-label="Open navigation"
+            aria-expanded="false"
+            aria-controls="sidebar"
+            data-nav-toggle
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <a class="mobile-brand" href="/">{siteName}</a>
+          <a class="btn btn--primary btn--sm" href="/new">New</a>
+        </header>
+
+        <main id="content" class:list={['content', { 'content--wide': wide, 'content--with-toc': hasToc }]}>
+          <div class="content-grid">
+            <div class="content-main">
+              <slot />
+            </div>
+            {hasToc && (
+              <aside class="toc" aria-label="On this page">
+                <slot name="toc" />
+              </aside>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <script>
+      const root = document.documentElement;
+      const openButton = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');
+      const closeTargets = document.querySelectorAll('[data-nav-close], .sidebar a');
+
+      const setNav = (open: boolean) => {
+        root.classList.toggle('nav-open', open);
+        openButton?.setAttribute('aria-expanded', String(open));
+      };
+
+      openButton?.addEventListener('click', () => setNav(!root.classList.contains('nav-open')));
+      closeTargets.forEach((target) => target.addEventListener('click', () => setNav(false)));
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') setNav(false);
+      });
+    </script>
+  </body>
+</html>

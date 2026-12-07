@@ -1,0 +1,12 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import WikiEditor from '../components/WikiEditor.astro';
+---
+
+<BaseLayout
+  title="New page"
+  description="Create a new page in the HSC Wiki."
+  wide
+>
+  <WikiEditor mode="new" slug="" title="" description="" tags={[]} body="" />
+</BaseLayout>
