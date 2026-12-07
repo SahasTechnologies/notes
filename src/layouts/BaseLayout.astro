@@ -5,6 +5,7 @@ import '@fontsource-variable/geist-mono';
 import '../styles/global.css';
 import Sidebar from '../components/Sidebar.astro';
 import { getSubjects } from '../lib/subjects';
+import { getSubpages } from '../lib/subpages';
 import { getWikiPages } from '../lib/wiki';
 
 interface Props {
@@ -12,14 +13,16 @@ interface Props {
   description?: string;
   /** id of the open note, for the active sidebar item */
   current?: string;
+  /** id of the open page (subtopic), for the active sidebar item */
+  currentPage?: string;
   /** id of the open subject */
   section?: string;
   /** wider column, used by the editor */
   wide?: boolean;
 }
 
-const { title, description = '', current, section, wide = false } = Astro.props;
-const [subjects, pages] = await Promise.all([getSubjects(), getWikiPages()]);
+const { title, description = '', current, currentPage, section, wide = false } = Astro.props;
+const [subjects, pages, subpages] = await Promise.all([getSubjects(), getWikiPages(), getSubpages()]);
 const siteName = 'HSC Wiki';
 const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
 ---
@@ -40,7 +43,14 @@ const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
     <a class="skip-link" href="#content">Skip to content</a>
 
     <div class="shell">
-      <Sidebar subjects={subjects} pages={pages} current={current} section={section} />
+      <Sidebar
+        subjects={subjects}
+        pages={pages}
+        subpages={subpages}
+        current={current}
+        currentPage={currentPage}
+        section={section}
+      />
       <button class="scrim" type="button" aria-label="Close navigation" data-nav-close></button>
 
       <div class="main">
@@ -56,7 +66,6 @@ const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
             <Menu size={18} stroke-width={1.9} aria-hidden="true" />
           </button>
           <a class="mobile-brand" href="/">{siteName}</a>
-          <a class="btn btn--primary btn--sm" href="/new">New</a>
         </header>
 
         <main id="content" class:list={['content', { 'content--wide': wide }]}>

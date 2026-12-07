@@ -90,11 +90,11 @@ pre {
 }
 
 ::selection {
-  background: rgba(185, 180, 245, 0.55);
+  background: rgba(35, 131, 226, 0.24);
 }
 
 :focus-visible {
-  outline: 2px solid #8b84e0;
+  outline: 2px solid #9d9a93;
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -187,11 +187,6 @@ pre {
   color: var(--text);
 }
 
-.new-page {
-  width: auto;
-  margin: 0 4px 8px;
-}
-
 .sidebar,
 .nav,
 .search-results {
@@ -232,7 +227,7 @@ pre {
   outline: none;
   background: var(--surface);
   border-color: var(--line-strong);
-  box-shadow: 0 0 0 3px rgba(139, 132, 224, 0.16);
+  box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
 }
 
 .search-key {
@@ -345,6 +340,22 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
+.subject-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--ink, #313f99);
+  background: var(--soft, #eef0fe);
+}
+
+.subject-avatar svg {
+  width: 13px;
+  height: 13px;
+}
+
 .subpage-list {
   display: flex;
   flex-direction: column;
@@ -397,6 +408,48 @@ pre {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.subpage svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.subpage.is-active svg {
+  color: var(--text-2);
+}
+
+.subpage-count {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.subnote-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0 0 2px 18px;
+  list-style: none;
+}
+
+.subnote-list .subpage {
+  height: 24px;
+  font-size: 13px;
+}
+
+.result-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--text-2);
+  background: var(--panel);
 }
 
 .search-results {
@@ -573,6 +626,7 @@ pre {
 }
 
 .subject-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -588,10 +642,54 @@ pre {
   transform: translateY(-1px);
 }
 
+.subject-card-link {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .subject-band {
-  display: block;
+  display: flex;
+  align-items: center;
   height: 62px;
+  padding: 0 12px;
   background: var(--band, #e5e4e1);
+}
+
+.subject-band-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.32);
+  border-radius: 8px;
+}
+
+.subject-edit {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: #3a3540;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 6px;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+
+.subject-card:hover .subject-edit,
+.subject-card:focus-within .subject-edit {
+  opacity: 1;
+}
+
+.subject-edit:hover {
+  background: #fff;
 }
 
 .subject-body {
@@ -704,6 +802,17 @@ pre {
   background: var(--band, #d9d9d6);
 }
 
+.note-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--text-2);
+  background: var(--panel);
+  border-radius: 6px;
+}
+
 .note-file {
   flex: none;
   color: var(--muted);
@@ -810,7 +919,87 @@ pre {
 }
 
 .page-head-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+}
+
+/* Pages (subtopics) inside a subject -------------------------------------- */
+
+.subpage-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  margin-top: 26px;
+}
+
+.subpage-section {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.subpage-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.subpage-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.subpage-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--ink, #313f99);
+  background: var(--soft, #eef0fe);
+  border-radius: 7px;
+}
+
+.subpage-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.subpage-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.subpage-head .subpage-count {
+  flex: none;
+  margin-left: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.subpage-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.subpage-add:hover {
+  color: var(--text);
+}
+
+.subpage-empty {
+  margin: 2px 0 0 38px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.section-note {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* --------------------------------------------------------------------------
@@ -896,24 +1085,23 @@ pre {
 
 /* Inline editing ---------------------------------------------------------- */
 
+/* Editing feels like a document: no field chrome, no focus rings, no hover
+   tint. The caret and the text are the only things that move. */
 .note-title[contenteditable='true'],
 .note-desc--editable {
-  border-radius: 4px;
-  transition: background 0.12s ease;
+  border-radius: 0;
+  transition: none;
 }
 
 .note-title[contenteditable='true']:hover,
-.note-desc--editable:hover {
-  background: var(--hover);
-}
-
+.note-desc--editable:hover,
 .note-title[contenteditable='true']:focus,
 .note-title[contenteditable='true']:focus-visible,
 .note-desc--editable:focus,
 .note-desc--editable:focus-visible {
   background: transparent;
-  outline: 2px solid rgba(139, 132, 224, 0.32);
-  outline-offset: 3px;
+  outline: none;
+  box-shadow: none;
 }
 
 /* The body is edited like a document, without a field's chrome. */
@@ -922,35 +1110,134 @@ pre {
 }
 
 .note-title[contenteditable='true'] {
-  margin-inline: -7px;
-  padding-inline: 7px;
+  margin-inline: 0;
+  padding-inline: 0;
 }
 
 .note-desc--editable {
   min-height: 1.5em;
-  margin-inline: -7px;
-  padding: 1px 7px;
+  margin-inline: 0;
+  padding: 0;
 }
 
 .note-desc:empty {
   margin-top: 6px;
 }
 
-.note:not([data-editable]) .note-desc:empty {
+.note:not([data-editable='true']) .note-desc:empty {
   display: none;
 }
 
-[contenteditable='true'][data-placeholder]:empty::before {
-  content: attr(data-placeholder);
+/* Placeholders sit at the caret, like a real placeholder, rather than pushing
+   the text along after them. */
+[contenteditable='true'][data-placeholder] {
+  position: relative;
+}
+
+[contenteditable='true'][data-placeholder]:empty::before,
+[contenteditable='true'][data-placeholder]:has(> br:only-child)::before {
+  position: absolute;
+  top: 0;
+  left: 0;
   color: var(--faint);
   pointer-events: none;
+  content: attr(data-placeholder);
+}
+
+.prose[contenteditable='true'] > p {
+  position: relative;
 }
 
 .prose[contenteditable='true'] > p:empty::before,
 .prose[contenteditable='true'] > p:has(> br:only-child)::before {
-  content: "Type '/' for blocks";
+  position: absolute;
+  top: 0;
+  left: 0;
   color: var(--faint);
   pointer-events: none;
+  content: "Type '/' for blocks";
+}
+
+.prose[contenteditable='true'] [data-placeholder] {
+  position: relative;
+}
+
+.prose[contenteditable='true'] [data-placeholder]:empty::before,
+.prose[contenteditable='true'] [data-placeholder]:has(> br:only-child)::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--faint);
+  pointer-events: none;
+  content: attr(data-placeholder);
+}
+
+.note-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.note-title-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.note-icon--large {
+  width: 44px;
+  height: 44px;
+  margin-top: 4px;
+  border-radius: 10px;
+}
+
+.note-icon-edit {
+  display: none;
+}
+
+.note[data-editable='true'] .note-icon-edit {
+  display: block;
+}
+
+.note[data-editable='true'] .note-icon {
+  display: none;
+}
+
+.note-picker {
+  position: relative;
+}
+
+.note-picker .icon-picker-trigger {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  color: var(--text-2);
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.note-picker .icon-picker-label,
+.note-picker .icon-picker-chevron {
+  display: none;
+}
+
+.note-picker .icon-picker-preview svg {
+  width: 24px;
+  height: 24px;
+}
+
+.note-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.note:not([data-editable='true']) .meta-tags {
+  display: none;
+}
+
+.note[data-editable='true'] .note-tags {
+  display: none;
 }
 
 .save-state {
@@ -1169,38 +1456,209 @@ pre {
   color: var(--muted);
 }
 
-/* The code language chip -------------------------------------------------- */
+/* The code language picker ------------------------------------------------ */
 
 .code-lang {
   position: fixed;
   z-index: 55;
-  padding: 2px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px rgba(15, 15, 15, 0.08);
 }
 
-.code-lang[hidden] {
-  display: none;
-}
-
-.code-lang select {
-  display: block;
-  max-width: 160px;
-  padding: 2px 4px;
+.code-lang-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 8px;
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-2);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(15, 15, 15, 0.08);
   cursor: pointer;
 }
 
-.code-lang select:focus {
+.code-lang-trigger:hover {
+  background: var(--panel);
+}
+
+.code-lang-trigger svg {
+  color: var(--muted);
+}
+
+.code-lang-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 184px;
+  max-height: 268px;
+  padding: 4px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 14px 34px rgba(15, 15, 15, 0.14), 0 2px 8px rgba(15, 15, 15, 0.06);
+}
+
+.code-lang-option {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.code-lang-option:hover,
+.code-lang-option.is-active {
+  background: var(--hover);
+}
+
+/* The Lucide icon picker -------------------------------------------------- */
+
+.icon-picker {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+}
+
+.icon-picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.icon-picker-trigger:hover {
+  border-color: #cfccc6;
+}
+
+.icon-picker-trigger:focus-visible {
   outline: none;
+  border-color: #c4c1ba;
+  box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
+}
+
+.icon-picker-preview {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-2);
+}
+
+.icon-picker-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.icon-picker-chevron {
+  flex: none;
+  color: var(--muted);
+}
+
+.icon-picker-panel {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(352px, calc(100vw - 48px));
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 18px 44px rgba(15, 15, 15, 0.16), 0 2px 8px rgba(15, 15, 15, 0.06);
+}
+
+.icon-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--muted);
+  background: var(--panel);
+  border-radius: 6px;
+}
+
+.icon-picker-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+}
+
+.icon-picker-search input:focus {
+  outline: none;
+}
+
+.icon-picker-hint {
+  margin: 8px 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.icon-picker-hint.is-missing {
+  color: #b23b3b;
+}
+
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.icon-grid-button {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  padding: 0;
+  color: var(--text-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.icon-grid-button:hover {
+  background: var(--hover);
+}
+
+.icon-grid-button.is-active {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--line-strong);
+}
+
+.icon-picker-apply {
+  width: 100%;
+  margin-top: 10px;
+  justify-content: center;
 }
 
 .foot-hint {
@@ -1601,8 +2059,8 @@ pre {
 
 .new-subject input:focus {
   outline: none;
-  border-color: #b9b4f5;
-  box-shadow: 0 0 0 3px rgba(139, 132, 224, 0.16);
+  border-color: #c4c1ba;
+  box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
 }
 
 .swatches {
@@ -1654,7 +2112,7 @@ pre {
 }
 
 .swatch-label input:focus-visible + .swatch {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #9d9a93;
   outline-offset: 3px;
 }
 
@@ -1729,8 +2187,8 @@ pre {
 
 .pane textarea:focus {
   outline: none;
-  border-color: #cfcbf3;
-  box-shadow: 0 0 0 3px rgba(139, 132, 224, 0.14);
+  border-color: #c4c1ba;
+  box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
 }
 
 .pane--preview {
@@ -1832,8 +2290,8 @@ pre {
 
 .field input:focus {
   outline: none;
-  border-color: #b9b4f5;
-  box-shadow: 0 0 0 3px rgba(139, 132, 224, 0.16);
+  border-color: #c4c1ba;
+  box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
 }
 
 .form-actions {

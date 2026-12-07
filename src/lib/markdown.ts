@@ -3,6 +3,8 @@ export type WikiPageInput = {
   description?: string;
   tags?: string[];
   subject?: string;
+  page?: string;
+  icon?: string;
   body: string;
   updated?: string;
   order?: number;
@@ -60,6 +62,8 @@ export function buildMarkdown(input: WikiPageInput): string {
   }
 
   if (input.subject) lines.push(`subject: ${yamlString(input.subject)}`);
+  if (input.page) lines.push(`page: ${yamlString(input.page)}`);
+  if (input.icon) lines.push(`icon: ${yamlString(input.icon)}`);
   lines.push(`updated: ${input.updated ?? todayISO()}`);
   if (input.order !== undefined) lines.push(`order: ${input.order}`);
   lines.push('---', '', input.body.trim(), '');

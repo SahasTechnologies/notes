@@ -1,19 +1,25 @@
 ---
 import { BookOpen, Plus, Search } from '@lucide/astro';
+import Icon from './Icon.astro';
 import { colorStyle } from '../lib/palette';
+import type { Subpage } from '../lib/subpages';
 import type { Subject } from '../lib/subjects';
 import type { WikiPage } from '../lib/wiki';
 
 interface Props {
   subjects: Subject[];
   pages: WikiPage[];
+  subpages: Subpage[];
   current?: string;
+  currentPage?: string;
   section?: string;
 }
 
-const { subjects, pages, current, section } = Astro.props;
-const loose = pages.filter((page) => !subjects.some((subject) => subject.id === page.subject));
+const { subjects, pages, subpages, current, currentPage, section } = Astro.props;
 const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id);
+const subpageOf = (id?: string) => subpages.find((page) => page.id === id);
+const loose = pages.filter((page) => !subjectOf(page.subject));
+const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId);
 ---
 
 <aside class="sidebar" id="sidebar" tabindex="-1">
@@ -22,11 +28,6 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
       <BookOpen size={16} stroke-width={1.9} />
     </span>
     <span class="brand-name">HSC Wiki</span>
-  </a>
-
-  <a class="btn btn--primary btn--block new-page" href="/new">
-    <Plus size={15} stroke-width={2.2} aria-hidden="true" />
-    New page
   </a>
 
   <div class="search">
@@ -51,25 +52,60 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
               class:list={['subject-row', { 'is-active': section === subject.id }]}
               href={`/subjects/${subject.id}`}
             >
-              <span class="subject-dot" style={subject.style} aria-hidden="true" />
+              <span class="subject-avatar" style={subject.style} aria-hidden="true">
+                <Icon name={subject.icon} size={14} />
+              </span>
               <span class="subject-name">{subject.name}</span>
               <span class="subject-count">{subject.count}</span>
             </a>
 
-            {section === subject.id && subject.pages.length > 0 && (
+            {section === subject.id && (subject.subpages.length > 0 || subject.notes.length > 0) && (
               <ul class="subpage-list">
-                {subject.pages.map((page) => (
+                {subject.subpages.map((page) => (
                   <li>
                     <a
-                      class:list={['subpage', { 'is-active': current === page.id }]}
-                      href={`/wiki/${page.id}`}
-                      aria-current={current === page.id ? 'page' : undefined}
+                      class:list={['subpage', { 'is-active': currentPage === page.id }]}
+                      href={`/subjects/${subject.id}/${page.slug}`}
+                      aria-current={currentPage === page.id ? 'page' : undefined}
                     >
-                      <span class="subpage-dot" style={subject.style} aria-hidden="true" />
-                      <span class="subpage-title">{page.title}</span>
+                      <Icon name={page.icon} size={14} />
+                      <span class="subpage-title">{page.name}</span>
+                      <span class="subpage-count">{notesIn(page.id).length || ''}</span>
                     </a>
+
+                    {currentPage === page.id && notesIn(page.id).length > 0 && (
+                      <ul class="subnote-list">
+                        {notesIn(page.id).map((note) => (
+                          <li>
+                            <a
+                              class:list={['subpage', 'subpage--note', { 'is-active': current === note.id }]}
+                              href={`/wiki/${note.id}`}
+                              aria-current={current === note.id ? 'page' : undefined}
+                            >
+                              <Icon name={note.icon} size={13} />
+                              <span class="subpage-title">{note.title}</span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
+
+                {subject.notes
+                  .filter((note) => !note.page)
+                  .map((note) => (
+                    <li>
+                      <a
+                        class:list={['subpage', 'subpage--note', { 'is-active': current === note.id }]}
+                        href={`/wiki/${note.id}`}
+                        aria-current={current === note.id ? 'page' : undefined}
+                      >
+                        <Icon name={note.icon} size={14} />
+                        <span class="subpage-title">{note.title}</span>
+                      </a>
+                    </li>
+                  ))}
               </ul>
             )}
           </li>
@@ -80,12 +116,15 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
     {
       loose.length > 0 && (
         <>
-          <p class="nav-label nav-label--spaced">Pages</p>
+          <p class="nav-label nav-label--spaced">Other notes</p>
           <ul class="subject-list">
             {loose.map((page) => (
               <li>
-                <a class:list={['subpage', 'subpage--top', { 'is-active': current === page.id }]} href={`/wiki/${page.id}`}>
-                  <span class="subpage-dot subpage-dot--empty" aria-hidden="true" />
+                <a
+                  class:list={['subpage', 'subpage--top', { 'is-active': current === page.id }]}
+                  href={`/wiki/${page.id}`}
+                >
+                  <Icon name={page.icon} size={14} />
                   <span class="subpage-title">{page.title}</span>
                 </a>
               </li>
@@ -94,7 +133,6 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
         </>
       )
     }
-
   </nav>
 
   <div class="search-results" data-results hidden>
@@ -104,17 +142,18 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
         pages.map((page) => (
           <li
             data-search-row
-            data-search={`${page.title} ${page.description} ${page.tags.join(' ')} ${subjectOf(page.subject)?.name ?? ''}`.toLowerCase()}
+            data-search={`${page.title} ${page.description} ${page.tags.join(' ')} ${subjectOf(page.subject)?.name ?? ''} ${subpageOf(page.page)?.name ?? ''}`.toLowerCase()}
           >
             <a class="result-row" href={`/wiki/${page.id}`}>
-              <span
-                class="subject-dot"
-                style={colorStyle(subjectOf(page.subject)?.color)}
-                aria-hidden="true"
-              />
+              <span class="result-icon">
+                <Icon name={page.icon} size={15} />
+              </span>
               <span class="result-text">
                 <span class="result-title">{page.title}</span>
-                <span class="result-sub">{subjectOf(page.subject)?.name ?? 'Unsorted'}</span>
+                <span class="result-sub">
+                  {subjectOf(page.subject)?.name ?? 'Unsorted'}
+                  {subpageOf(page.page) && ` / ${subpageOf(page.page)?.name}`}
+                </span>
               </span>
             </a>
           </li>
@@ -126,8 +165,6 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
 
   <div class="sidebar-foot">
     <a href="/subjects/new">New subject</a>
-    <span class="dot-sep" aria-hidden="true">·</span>
-    <a href="/new">New page</a>
   </div>
 </aside>
 

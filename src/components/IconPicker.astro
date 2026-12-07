@@ -1,0 +1,59 @@
+---
+import { ChevronDown, Search } from '@lucide/astro';
+import { iconSvg, normalizeIconName } from '../lib/icons';
+
+interface Props {
+  /** form field name for the hidden input */
+  name?: string;
+  value?: string;
+  class?: string;
+  label?: string;
+  /** mount straight away; false lets the note editor mount it when editing starts */
+  auto?: boolean;
+}
+
+const { name = 'icon', value = 'FileText', class: className, label = 'Icon', auto = true } = Astro.props;
+const current = normalizeIconName(value);
+---
+
+<div class:list={['icon-picker', className]} data-icon-picker data-icon-picker-auto={auto ? undefined : 'off'}>
+  <input type="hidden" name={name} value={current} data-icon-value />
+  <button
+    class="icon-picker-trigger"
+    type="button"
+    data-icon-trigger
+    aria-haspopup="dialog"
+    aria-expanded="false"
+    aria-label={label}
+  >
+    <span class="icon-picker-preview" data-icon-preview set:html={iconSvg(current, 18)}></span>
+    <span class="icon-picker-label" data-icon-label>{current}</span>
+    <ChevronDown class="icon-picker-chevron" size={14} stroke-width={1.8} aria-hidden="true" />
+  </button>
+
+  <div class="icon-picker-panel" data-icon-panel role="dialog" aria-label="Choose an icon" hidden>
+    <label class="icon-picker-search">
+      <Search size={14} stroke-width={1.8} aria-hidden="true" />
+      <input
+        type="text"
+        data-icon-search
+        placeholder="Type any Lucide icon name"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+    <p class="icon-picker-hint" data-icon-hint>Pick one, or type a name like “Atom”.</p>
+    <div class="icon-grid" data-icon-grid role="listbox" aria-label="Suggested icons"></div>
+    <button class="btn btn--primary btn--sm icon-picker-apply" type="button" data-icon-apply hidden>
+      Use this icon
+    </button>
+  </div>
+</div>
+
+<script>
+  // The note page defers mounting until the editor is opened, so readers never
+  // download the icon set.
+  if (document.querySelector('[data-icon-picker]:not([data-icon-picker-auto="off"])')) {
+    void import('../scripts/icon-picker').then((module) => module.mountIconPickers());
+  }
+</script>

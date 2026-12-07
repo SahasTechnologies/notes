@@ -1,9 +1,11 @@
 ---
 import { getCollection, render } from 'astro:content';
 import { Bold, Code, Italic, Pencil } from '@lucide/astro';
+import Icon from '../../components/Icon.astro';
+import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { colorFor } from '../../lib/palette';
 import { getSubjects } from '../../lib/subjects';
+import { getSubpages } from '../../lib/subpages';
 import { formatDate, readingTime } from '../../lib/wiki';
 
 export async function getStaticPaths() {
@@ -16,8 +18,9 @@ export async function getStaticPaths() {
 }
 
 const { entry } = Astro.props;
-const subjects = await getSubjects();
+const [subjects, subpages] = await Promise.all([getSubjects(), getSubpages()]);
 const subject = subjects.find((item) => item.id === entry.data.subject);
+const page = subpages.find((item) => item.id === entry.data.page);
 const { Content } = await render(entry);
 const updated = entry.data.updated;
 
@@ -30,141 +33,172 @@ const canEdit = import.meta.env.DEV;
   title={entry.data.title}
   description={entry.data.description}
   current={entry.id}
+  currentPage={entry.data.page}
   section={entry.data.subject}
 >
   <article
     class="note"
     data-note
     data-slug={entry.id}
-    data-editable={canEdit ? 'true' : undefined}
+    data-subject={entry.data.subject ?? ''}
+    data-page={entry.data.page ?? ''}
+    data-editable="false"
   >
     <nav class="breadcrumb" aria-label="Breadcrumb">
       {
         subject ? (
-          <>
-            <a href={`/subjects/${subject.id}`}>
-              <span class="subject-dot" style={subject.style} aria-hidden="true" />
-              {subject.name}
-            </a>
-            <span class="breadcrumb-sep" aria-hidden="true">/</span>
-          </>
+          <a href={`/subjects/${subject.id}`}>
+            <span class="subject-dot" style={subject.style} aria-hidden="true" />
+            {subject.name}
+          </a>
         ) : (
+          <a href="/">Subjects</a>
+        )
+      }
+      {
+        subject && page && (
           <>
-            <a href="/">Subjects</a>
             <span class="breadcrumb-sep" aria-hidden="true">/</span>
+            <a href={`/subjects/${subject.id}/${page.slug}`}>{page.name}</a>
           </>
         )
       }
+      <span class="breadcrumb-sep" aria-hidden="true">/</span>
       <span class="breadcrumb-current" data-breadcrumb-title>{entry.data.title}</span>
     </nav>
 
     <header class="note-head">
-      <h1
-        class="note-title"
-        data-title
-        contenteditable={canEdit ? 'true' : undefined}
-        data-placeholder="Untitled"
-        spellcheck="true">{entry.data.title}</h1>
+      <div class="note-title-row">
+        <span class="note-icon note-icon--large" data-note-icon aria-hidden="true">
+          <Icon name={entry.data.icon} size={26} strokeWidth={1.7} />
+        </span>
 
-      <p
-        class:list={['note-desc', { 'note-desc--editable': canEdit }]}
-        data-description
-        contenteditable={canEdit ? 'true' : undefined}
-        data-placeholder="Add a summary">{entry.data.description}</p>
+        {canEdit && (
+          <div class="note-icon-edit">
+            <IconPicker name="note-icon" value={entry.data.icon} label="Note icon" auto={false} class="note-picker" />
+          </div>
+        )}
+
+        <div class="note-title-wrap">
+          <h1
+            class="note-title"
+            data-title
+            data-edit-field
+            contenteditable="false"
+            data-placeholder="Untitled"
+            spellcheck="true">{entry.data.title}</h1>
+
+          <p
+            class="note-desc note-desc--editable"
+            data-description
+            data-edit-field
+            contenteditable="false"
+            data-placeholder="Add a summary">{entry.data.description}</p>
+        </div>
+      </div>
 
       <div class="note-meta">
         <span data-updated>{updated ? `Updated ${formatDate(updated)}` : ''}</span>
         <span data-reading>{readingTime(entry.body ?? '')}</span>
 
         {
-          canEdit ? (
+          subject && (
             <span class="meta-subject">
-              <span
-                class="subject-dot"
-                data-subject-dot
-                style={`--band:${colorFor(subject?.color).band}`}
-                aria-hidden="true"
-              />
-              <select class="meta-select" data-subject aria-label="Subject">
-                <option value="" data-band="" selected={!entry.data.subject}>No subject</option>
-                {subjects.map((item) => (
-                  <option value={item.id} data-band={colorFor(item.color).band} selected={item.id === entry.data.subject}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+              <span class="subject-dot" style={subject.style} aria-hidden="true" />
+              {subject.name}
             </span>
-          ) : (
-            subject && (
-              <span class="meta-subject">
-                <span class="subject-dot" style={subject.style} aria-hidden="true" />
-                {subject.name}
-              </span>
-            )
           )
         }
 
-        {
-          canEdit ? (
-            <input
-              class="meta-tags"
-              data-tags
-              type="text"
-              value={entry.data.tags.join(', ')}
-              placeholder="Add tags"
-              aria-label="Tags"
-            />
-          ) : (
-            entry.data.tags.map((tag) => <span class="tag">{tag}</span>)
-          )
-        }
+        <span class="note-tags">
+          {entry.data.tags.map((tag) => <span class="tag">{tag}</span>)}
+        </span>
+
+        {canEdit && (
+          <input
+            class="meta-tags"
+            data-tags
+            type="text"
+            value={entry.data.tags.join(', ')}
+            placeholder="Add tags"
+            aria-label="Tags"
+            disabled
+          />
+        )}
 
         <span class="save-state" data-status role="status" aria-live="polite"></span>
 
-        {
-          canEdit && (
-            <button class="btn btn--ghost btn--sm note-edit" type="button" data-focus-title>
-              <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-              Edit
-            </button>
-          )
-        }
+        {canEdit && (
+          <button
+            class="btn btn--ghost btn--sm note-edit"
+            type="button"
+            data-edit-toggle
+            aria-pressed="false"
+            title="Edit this note"
+          >
+            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+            <span data-edit-label>Edit</span>
+          </button>
+        )}
       </div>
     </header>
 
-    {
-      canEdit && (
-        <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
-          <button type="button" data-command="bold" title="Bold" aria-label="Bold">
-            <Bold size={14} stroke-width={2.2} aria-hidden="true" />
-          </button>
-          <button type="button" data-command="italic" title="Italic" aria-label="Italic">
-            <Italic size={14} stroke-width={2.2} aria-hidden="true" />
-          </button>
-          <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
-            <Code size={14} stroke-width={2.2} aria-hidden="true" />
-          </button>
-        </div>
-      )
-    }
+    {canEdit && (
+      <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
+        <button type="button" data-command="bold" title="Bold" aria-label="Bold">
+          <Bold size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-command="italic" title="Italic" aria-label="Italic">
+          <Italic size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
+          <Code size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+      </div>
+    )}
 
-    <div
-      class="prose"
-      data-body
-      contenteditable={canEdit ? 'true' : undefined}
-      spellcheck="true"><Content /></div>
+    <div class="prose" data-body data-edit-field contenteditable="false" spellcheck="true"><Content /></div>
 
     <footer class="note-foot">
-      <a class="btn btn--ghost btn--sm" href={subject ? `/subjects/${subject.id}` : '/'}>
-        ← {subject ? subject.name : 'All subjects'}
+      <a class="btn btn--ghost btn--sm" href={page && subject ? `/subjects/${subject.id}/${page.slug}` : subject ? `/subjects/${subject.id}` : '/'}>
+        ← {page?.name ?? subject?.name ?? 'All subjects'}
       </a>
-      {canEdit ? <span class="foot-hint">Changes save as you type</span> : <a class="btn btn--ghost btn--sm" href="/new">New page</a>}
+      {canEdit && <span class="foot-hint">Press Edit to change this note</span>}
     </footer>
   </article>
 </BaseLayout>
 
 <script>
-  if (import.meta.env.DEV) {
-    void import('../../scripts/note-editor');
-  }
+  const article = document.querySelector<HTMLElement>('[data-note][data-editable]');
+  const button = article?.querySelector<HTMLButtonElement>('[data-edit-toggle]');
+  const label = button?.querySelector<HTMLElement>('[data-edit-label]');
+  const tags = article?.querySelector<HTMLInputElement>('[data-tags]');
+  const fields = article ? Array.from(article.querySelectorAll<HTMLElement>('[data-edit-field]')) : [];
+  let loaded = false;
+
+  const setEditing = async (editing: boolean) => {
+    if (!article || !button) return;
+
+    article.dataset.editable = String(editing);
+    for (const field of fields) field.setAttribute('contenteditable', String(editing));
+    if (tags) tags.disabled = !editing;
+    if (label) label.textContent = editing ? 'Done' : 'Edit';
+    button.setAttribute('aria-pressed', String(editing));
+    button.title = editing ? 'Finish editing' : 'Edit this note';
+
+    if (editing && !loaded) {
+      loaded = true;
+      await import('../../scripts/note-editor');
+    }
+
+    if (editing) {
+      article.querySelector<HTMLElement>('[data-title]')?.focus();
+    } else {
+      window.dispatchEvent(new Event('note:flush'));
+    }
+  };
+
+  button?.addEventListener('click', () => {
+    void setEditing(article?.dataset.editable !== 'true');
+  });
 </script>

@@ -1,0 +1,15 @@
+---
+import { iconSvg } from '../lib/icons';
+
+interface Props {
+  /** Any Lucide icon name, e.g. "BookOpen". Unknown names fall back to FileText. */
+  name?: string;
+  size?: number;
+  strokeWidth?: number;
+  class?: string;
+}
+
+const { name = 'FileText', size = 18, strokeWidth = 1.8, class: className } = Astro.props;
+---
+
+<Fragment set:html={iconSvg(name, size, strokeWidth, className)} />

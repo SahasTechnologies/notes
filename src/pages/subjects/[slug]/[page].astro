@@ -1,0 +1,102 @@
+---
+import { ArrowLeft, Plus } from '@lucide/astro';
+import Icon from '../../../components/Icon.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { getSubjects } from '../../../lib/subjects';
+import { getSubpages, type Subpage } from '../../../lib/subpages';
+import { formatDate } from '../../../lib/wiki';
+
+export async function getStaticPaths() {
+  const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
+
+  return subpages
+    .filter((subpage) => subjects.some((subject) => subject.id === subpage.subject))
+    .map((subpage) => ({
+      params: { slug: subpage.subject, page: subpage.slug },
+      props: { subpage },
+    }));
+}
+
+interface Props {
+  subpage: Subpage;
+}
+
+const { subpage } = Astro.props;
+const subjects = await getSubjects();
+const subject = subjects.find((entry) => entry.id === subpage.subject);
+const notes = subject?.notes.filter((note) => note.page === subpage.id) ?? [];
+const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
+---
+
+<BaseLayout
+  title={`${subpage.name} · ${subject?.name ?? 'Subject'}`}
+  description={`${subpage.name} notes.`}
+  currentPage={subpage.id}
+  section={subpage.subject}
+>
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="/">Subjects</a>
+    <span class="breadcrumb-sep" aria-hidden="true">/</span>
+    {subject && (
+      <>
+        <a href={`/subjects/${subject.id}`}>
+          <span class="subject-dot" style={subject.style} aria-hidden="true" />
+          {subject.name}
+        </a>
+        <span class="breadcrumb-sep" aria-hidden="true">/</span>
+      </>
+    )}
+    <span class="breadcrumb-current">{subpage.name}</span>
+  </nav>
+
+  <header class="page-head page-head--subject" style={subject?.style}>
+    <span class="subject-icon" aria-hidden="true">
+      <Icon name={subpage.icon} size={22} strokeWidth={1.7} />
+    </span>
+    <div class="page-head-text">
+      <h1 class="page-title">{subpage.name}</h1>
+      <p class="page-sub">{label}</p>
+    </div>
+    <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
+      <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+      New note
+    </a>
+  </header>
+
+  {
+    notes.length > 0 ? (
+      <ul class="note-list note-list--pages">
+        {notes.map((note) => (
+          <li>
+            <a class="note-row" href={`/wiki/${note.id}`}>
+              <span class="note-icon">
+                <Icon name={note.icon} size={15} />
+              </span>
+              <span class="note-row-main">
+                <span class="note-row-title">{note.title}</span>
+                {note.description && <span class="note-row-desc">{note.description}</span>}
+              </span>
+              <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <div class="empty-state">
+        <p>No notes in {subpage.name} yet. Start with the first one.</p>
+        <a class="btn btn--primary btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
+          Add a note
+        </a>
+      </div>
+    )
+  }
+
+  <p class="home-foot">
+    <a href={`/subjects/${subpage.subject}`}>
+      <ArrowLeft size={13} stroke-width={1.9} aria-hidden="true" />
+      {subject?.name ?? 'Subject'}
+    </a>
+    <span class="dot-sep" aria-hidden="true">·</span>
+    <a href="/">All subjects</a>
+  </p>
+</BaseLayout>

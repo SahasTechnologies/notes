@@ -1,5 +1,6 @@
 ---
 import { ArrowLeft } from '@lucide/astro';
+import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { COLOR_KEYS, colorFor } from '../../lib/palette';
 ---
@@ -32,6 +33,11 @@ import { COLOR_KEYS, colorFor } from '../../lib/palette';
             ))
           }
         </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Icon</span>
+        <IconPicker name="icon" value="BookOpen" label="Subject icon" />
       </div>
 
       <div class="form-actions">
@@ -70,6 +76,7 @@ import { COLOR_KEYS, colorFor } from '../../lib/palette';
 
     const name = nameInput.value.trim();
     const color = form.querySelector<HTMLInputElement>('[name="color"]:checked')?.value ?? 'blue';
+    const icon = form.querySelector<HTMLInputElement>('[name="icon"]')?.value ?? 'BookOpen';
 
     if (!name) {
       setStatus('A name is required.', 'error');
@@ -83,7 +90,7 @@ import { COLOR_KEYS, colorFor } from '../../lib/palette';
       const response = await fetch('/api/wiki/subject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, color }),
+        body: JSON.stringify({ name, color, icon }),
       });
       const result = (await response.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
 
@@ -112,7 +119,7 @@ import { COLOR_KEYS, colorFor } from '../../lib/palette';
         setStatus('No local editor server here, so add the subject to the data file by hand.', 'warn');
         if (fallback) fallback.hidden = false;
         if (snippet) {
-          snippet.textContent = JSON.stringify({ id: slugify(name), name, color, order: 99 }, null, 2);
+          snippet.textContent = JSON.stringify({ id: slugify(name), name, color, icon, order: 99 }, null, 2);
         }
       } else {
         setStatus(error instanceof Error ? error.message : 'Could not create that subject.', 'error');

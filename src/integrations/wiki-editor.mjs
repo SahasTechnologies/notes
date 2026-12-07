@@ -1,25 +1,66 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { icons } from 'lucide';
 
 /**
  * Dev-only helper that lets the browser write the wiki.
  *
- *   POST /api/wiki/save     { slug, title, description, tags, subject, body }
- *   POST /api/wiki/subject  { name, color }
+ *   POST /api/wiki/save     { slug, title, description, tags, subject, page, icon, body }
+ *   POST /api/wiki/subject  { name, color, icon }
+ *   PUT  /api/wiki/subject  { id, name, color, icon }
+ *   POST /api/wiki/page     { subject, name, icon }
  *
- * The page endpoint writes src/content/wiki/<slug>.md with generated
- * frontmatter; the subject endpoint appends to src/content/subjects.json.
- *
- * None of this ships to the production build, which is why a static deploy
- * falls back to the editor's "Download .md" button.
+ * The save endpoint writes src/content/wiki/<slug>.md; subjects and pages
+ * live in the two JSON files next to it. None of this ships to the production
+ * build, which is why a static deploy falls back to "Download .md".
  */
 
 const CONTENT_DIR = 'src/content/wiki';
 const SUBJECTS_FILE = 'src/content/subjects.json';
+const PAGES_FILE = 'src/content/pages.json';
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const COLORS = new Set(['pink', 'orange', 'red', 'purple', 'teal', 'blue', 'green', 'yellow']);
+const COLORS = new Set([
+  'pink',
+  'rose',
+  'red',
+  'coral',
+  'orange',
+  'amber',
+  'yellow',
+  'lime',
+  'green',
+  'mint',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'purple',
+  'slate',
+  'brown',
+]);
+const RESERVED_PAGE_SLUGS = new Set(['new', 'edit']);
 const MAX_BODY_BYTES = 1_000_000;
+
+const ICON_LOOKUP = new Map(Object.keys(icons).map((name) => [name.toLowerCase(), name]));
+
+/** Resolve "book open" / "book-open" / "BookOpen" to a real Lucide name. */
+const normalizeIcon = (value, fallback = 'FileText') => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return fallback;
+  if (icons[raw]) return raw;
+
+  const pascal = raw
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+
+  if (icons[pascal]) return pascal;
+  return ICON_LOOKUP.get(raw.toLowerCase()) ?? fallback;
+};
 
 const yamlString = (value) => JSON.stringify(String(value ?? ''));
 
@@ -43,7 +84,7 @@ const normalizeTags = (value) => {
   return [...new Set(list.map((tag) => String(tag).trim()).filter(Boolean))];
 };
 
-function toMarkdown({ title, description, tags, subject, body, order }) {
+function toMarkdown({ title, description, tags, subject, page, icon, body, order }) {
   const lines = ['---', `title: ${yamlString(title)}`];
   if (description) lines.push(`description: ${yamlString(description)}`);
 
@@ -55,6 +96,8 @@ function toMarkdown({ title, description, tags, subject, body, order }) {
   }
 
   if (subject) lines.push(`subject: ${yamlString(subject)}`);
+  if (page) lines.push(`page: ${yamlString(page)}`);
+  if (icon) lines.push(`icon: ${yamlString(icon)}`);
   lines.push(`updated: ${todayISO()}`);
   lines.push(`order: ${order}`, '---', '', body.trim(), '');
   return lines.join('\n');
@@ -111,6 +154,8 @@ async function readSubjects(file) {
     return [];
   }
 }
+
+const readPages = readSubjects;
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -180,10 +225,14 @@ export default function wikiEditor() {
                     const url = new URL(req.url ?? '/', 'http://localhost');
                     const route = url.pathname;
 
-                    if (route !== '/api/wiki/save' && route !== '/api/wiki/subject') return next();
+                    if (!['/api/wiki/save', '/api/wiki/subject', '/api/wiki/page'].includes(route)) {
+                      return next();
+                    }
 
-                    if (req.method !== 'POST') {
-                      return sendJson(res, 405, { error: 'Use POST to save.' });
+                    const method = req.method ?? 'GET';
+                    const allowed = route === '/api/wiki/subject' ? ['POST', 'PUT'] : ['POST'];
+                    if (!allowed.includes(method)) {
+                      return sendJson(res, 405, { error: 'Method not allowed.' });
                     }
 
                     try {
@@ -193,11 +242,22 @@ export default function wikiEditor() {
                       if (route === '/api/wiki/subject') {
                         const name = String(payload.name ?? '').trim();
                         const color = String(payload.color ?? 'blue');
+                        const icon = normalizeIcon(payload.icon, 'BookOpen');
                         if (!name) throw badRequest('A subject name is required.');
                         if (!COLORS.has(color)) throw badRequest('Pick one of the subject colours.');
 
                         const file = path.resolve(root, SUBJECTS_FILE);
                         const list = await readSubjects(file);
+
+                        if (method === 'PUT') {
+                          const id = String(payload.id ?? '').trim();
+                          const index = list.findIndex((entry) => entry.id === id);
+                          if (index < 0) throw badRequest('That subject does not exist.', 404);
+
+                          list[index] = { ...list[index], name, color, icon };
+                          await fs.writeFile(file, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+                          return sendJson(res, 200, { ok: true, id, name, color, icon });
+                        }
 
                         const id = slugify(name);
                         if (!SLUG_PATTERN.test(id)) {
@@ -211,13 +271,47 @@ export default function wikiEditor() {
                           id,
                           name,
                           color,
+                          icon,
                           order: list.length + 1,
                         });
 
                         await fs.mkdir(path.dirname(file), { recursive: true });
                         await fs.writeFile(file, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
 
-                        return sendJson(res, 200, { ok: true, id, name, color });
+                        return sendJson(res, 200, { ok: true, id, name, color, icon });
+                      }
+
+                      if (route === '/api/wiki/page') {
+                        const subject = String(payload.subject ?? '').trim();
+                        const name = String(payload.name ?? '').trim();
+                        const icon = normalizeIcon(payload.icon, 'FileText');
+                        if (!name) throw badRequest('A page needs a name.');
+
+                        const slug = slugify(name);
+                        if (!SLUG_PATTERN.test(slug)) {
+                          throw badRequest('That name needs at least one letter or number.');
+                        }
+                        if (RESERVED_PAGE_SLUGS.has(slug)) {
+                          throw badRequest('“new” and “edit” are reserved page names.');
+                        }
+
+                        const subjects = await readSubjects(path.resolve(root, SUBJECTS_FILE));
+                        if (!subjects.some((entry) => entry.id === subject)) {
+                          throw badRequest('That subject does not exist yet.');
+                        }
+
+                        const file = path.resolve(root, PAGES_FILE);
+                        const list = await readPages(file);
+                        const id = `${subject}/${slug}`;
+                        if (list.some((entry) => entry.id === id)) {
+                          throw badRequest(`A page called “${name}” already exists here.`, 409);
+                        }
+
+                        list.push({ id, subject, name, icon, order: list.length + 1 });
+                        await fs.mkdir(path.dirname(file), { recursive: true });
+                        await fs.writeFile(file, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+
+                        return sendJson(res, 200, { ok: true, id, slug, name, icon });
                       }
 
                       const title = String(payload.title ?? '').trim();
@@ -226,7 +320,17 @@ export default function wikiEditor() {
                       const nested =
                         segments.length > 1 && segments.every((part) => SLUG_PATTERN.test(part));
                       const slug = nested ? segments.join('/') : slugify(requested || title);
-                      const subject = String(payload.subject ?? '').trim();
+                      let subject = String(payload.subject ?? '').trim();
+                      const pageId = String(payload.page ?? '').trim();
+
+                      // A note inside a page belongs to that page's subject; the
+                      // page wins over anything the client sent.
+                      if (pageId) {
+                        const pages = await readPages(path.resolve(root, PAGES_FILE));
+                        const page = pages.find((entry) => entry.id === pageId);
+                        if (!page) throw badRequest('That page does not exist yet.');
+                        subject = page.subject;
+                      }
 
                       if (!title) throw badRequest('A title is required.');
                       if (!nested && ((requested && !SLUG_PATTERN.test(requested)) || !SLUG_PATTERN.test(slug))) {
@@ -278,6 +382,8 @@ export default function wikiEditor() {
                           description: String(payload.description ?? '').trim(),
                           tags: normalizeTags(payload.tags),
                           subject,
+                          page: pageId,
+                          icon: normalizeIcon(payload.icon, 'FileText'),
                           body: String(payload.body ?? ''),
                           order,
                         }),

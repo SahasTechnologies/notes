@@ -1,5 +1,6 @@
 import hljs from 'highlight.js/lib/common';
 import {
+  ChevronDown,
   ChevronRight,
   Code,
   createElement,
@@ -19,6 +20,7 @@ import {
 } from 'lucide';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
+import { mountIconPickers } from './icon-picker';
 // VS Code Light+ colours, the same palette the server's Shiki blocks use. The
 // theme is injected as a string so it never lands in the production CSS.
 import hljsTheme from 'highlight.js/styles/vs.css?raw';
@@ -51,8 +53,7 @@ if (article) {
   const descEl = article.querySelector<HTMLElement>('[data-description]');
   const bodyEl = article.querySelector<HTMLElement>('[data-body]');
   const tagsEl = article.querySelector<HTMLInputElement>('[data-tags]');
-  const subjectEl = article.querySelector<HTMLSelectElement>('[data-subject]');
-  const subjectDot = article.querySelector<HTMLElement>('[data-subject-dot]');
+  const noteIconInput = article.querySelector<HTMLInputElement>('input[name="note-icon"]');
   const statusEl = article.querySelector<HTMLElement>('[data-status]');
   const updatedEl = article.querySelector<HTMLElement>('[data-updated]');
   const readingEl = article.querySelector<HTMLElement>('[data-reading]');
@@ -60,6 +61,8 @@ if (article) {
   const slug = article.dataset.slug ?? '';
 
   if (titleEl && bodyEl && statusEl && slug) {
+    // The note icon picker is deferred until the editor opens.
+    mountIconPickers(article);
     const turndown = new TurndownService({
       headingStyle: 'atx',
       hr: '---',
@@ -176,7 +179,9 @@ if (article) {
           .split(',')
           .map((tag) => tag.trim())
           .filter(Boolean),
-        subject: subjectEl?.value ?? '',
+        subject: article.dataset.subject ?? '',
+        page: article.dataset.page ?? '',
+        icon: noteIconInput?.value ?? 'FileText',
         body,
       };
 
@@ -366,19 +371,44 @@ if (article) {
     chip.className = 'code-lang';
     chip.hidden = true;
 
-    const langSelect = document.createElement('select');
-    langSelect.setAttribute('aria-label', 'Code language');
-    for (const language of LANGUAGES) {
-      const option = document.createElement('option');
-      option.value = language.id;
+    const chipTrigger = document.createElement('button');
+    chipTrigger.type = 'button';
+    chipTrigger.className = 'code-lang-trigger';
+    chipTrigger.setAttribute('aria-haspopup', 'listbox');
+    chipTrigger.setAttribute('aria-expanded', 'false');
+    chipTrigger.setAttribute('aria-label', 'Code language');
+
+    const chipLabel = document.createElement('span');
+    chipLabel.className = 'code-lang-label';
+    const chipChevron = createElement(ChevronDown);
+    chipChevron.setAttribute('width', '13');
+    chipChevron.setAttribute('height', '13');
+    chipChevron.setAttribute('stroke-width', '1.9');
+    chipTrigger.append(chipLabel, chipChevron);
+
+    const chipList = document.createElement('div');
+    chipList.className = 'code-lang-list';
+    chipList.setAttribute('role', 'listbox');
+    chipList.setAttribute('aria-label', 'Code languages');
+    chipList.hidden = true;
+
+    const chipOptions = LANGUAGES.map((language) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'code-lang-option';
+      option.dataset.lang = language.id;
+      option.setAttribute('role', 'option');
       option.textContent = language.label;
-      langSelect.appendChild(option);
-    }
-    chip.appendChild(langSelect);
+      chipList.appendChild(option);
+      return option;
+    });
+
+    chip.append(chipTrigger, chipList);
     document.body.appendChild(chip);
 
     let chipPre: HTMLElement | null = null;
     let chipLocked = false;
+    let chipIndex = 0;
 
     const preAtCaret = (): HTMLElement | null => {
       const selection = window.getSelection();
@@ -388,6 +418,18 @@ if (article) {
       const element = node instanceof HTMLElement ? node : (node.parentElement ?? null);
       const pre = element?.closest('pre') ?? null;
       return pre && bodyEl.contains(pre) ? pre : null;
+    };
+
+    const paintChip = () => {
+      const id = chipPre ? languageOf(chipPre) : 'text';
+      chipLabel.textContent = LANGUAGES.find((entry) => entry.id === id)?.label ?? 'Plain text';
+      chipIndex = Math.max(0, LANGUAGES.findIndex((entry) => entry.id === id));
+
+      chipOptions.forEach((option, index) => {
+        const active = index === chipIndex;
+        option.classList.toggle('is-active', active);
+        option.setAttribute('aria-selected', String(active));
+      });
     };
 
     const placeChip = (pre: HTMLElement) => {
@@ -407,20 +449,22 @@ if (article) {
       }
 
       chipPre = pre;
-      langSelect.value = languageOf(pre);
       chip.hidden = false;
+      paintChip();
       placeChip(pre);
     };
 
-    chip.addEventListener('mousedown', () => {
-      chipLocked = true;
-    });
+    const closeLanguages = () => {
+      chipList.hidden = true;
+      chipTrigger.setAttribute('aria-expanded', 'false');
+      chipLocked = false;
+      updateChip();
+    };
 
-    langSelect.addEventListener('change', () => {
+    const applyLanguage = (language: string) => {
       const pre = chipPre;
       if (!pre) return;
 
-      const language = langSelect.value;
       if (language === 'text') {
         delete pre.dataset.language;
         plainCode(pre);
@@ -429,14 +473,79 @@ if (article) {
         highlightCode(pre);
       }
 
+      chipList.hidden = true;
+      chipTrigger.setAttribute('aria-expanded', 'false');
       chipLocked = false;
-      langSelect.blur();
       schedule();
+      updateChip();
+    };
+
+    const openLanguages = () => {
+      chipLocked = true;
+      paintChip();
+      chipList.hidden = false;
+      chipTrigger.setAttribute('aria-expanded', 'true');
+
+      const active = chipOptions[chipIndex];
+      if (active) {
+        const listRect = chipList.getBoundingClientRect();
+        const optionRect = active.getBoundingClientRect();
+        if (optionRect.bottom > listRect.bottom || optionRect.top < listRect.top) {
+          active.scrollIntoView({ block: 'nearest' });
+        }
+      }
+    };
+
+    chip.addEventListener('mousedown', () => {
+      chipLocked = true;
     });
 
-    langSelect.addEventListener('blur', () => {
-      chipLocked = false;
-      window.setTimeout(updateChip, 0);
+    chipTrigger.addEventListener('click', () => {
+      if (chipList.hidden) openLanguages();
+      else closeLanguages();
+    });
+
+    chipList.addEventListener('click', (event) => {
+      const option = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-lang]');
+      if (option?.dataset.lang) applyLanguage(option.dataset.lang);
+    });
+
+    chip.addEventListener('keydown', (event) => {
+      if (chipList.hidden) {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          openLanguages();
+        }
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeLanguages();
+        return;
+      }
+
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        applyLanguage(LANGUAGES[chipIndex].id);
+        return;
+      }
+
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        chipIndex = (chipIndex + (event.key === 'ArrowDown' ? 1 : -1) + LANGUAGES.length) % LANGUAGES.length;
+        chipOptions.forEach((option, index) => {
+          const active = index === chipIndex;
+          option.classList.toggle('is-active', active);
+          option.setAttribute('aria-selected', String(active));
+        });
+        chipOptions[chipIndex]?.scrollIntoView({ block: 'nearest' });
+      }
+    });
+
+    document.addEventListener('mousedown', (event) => {
+      if (chip.hidden || !(event.target instanceof Node) || chip.contains(event.target)) return;
+      if (!chipList.hidden) closeLanguages();
     });
 
     // Recolour when the caret leaves a block, never mid-keystroke: rewriting
@@ -834,6 +943,7 @@ if (article) {
         case 'h2':
         case 'h3': {
           const heading = document.createElement(id);
+          heading.dataset.placeholder = id === 'h1' ? 'Heading 1' : id === 'h2' ? 'Heading 2' : 'Heading 3';
           caretTarget = heading;
           nodes.push(heading);
           break;
@@ -862,7 +972,7 @@ if (article) {
           const details = document.createElement('details');
           details.open = true;
           const summary = document.createElement('summary');
-          summary.textContent = 'Toggle';
+          summary.dataset.placeholder = 'Toggle';
           const paragraph = emptyParagraph();
           details.append(summary, paragraph);
           caretTarget = summary;
@@ -882,6 +992,7 @@ if (article) {
           callout.className = 'callout';
           callout.dataset.icon = '💡';
           const paragraph = emptyParagraph();
+          paragraph.dataset.placeholder = 'Write something…';
           callout.appendChild(paragraph);
           caretTarget = paragraph;
           nodes.push(callout);
@@ -893,7 +1004,7 @@ if (article) {
           const headRow = document.createElement('tr');
           for (const label of ['Column 1', 'Column 2']) {
             const cell = document.createElement('th');
-            cell.textContent = label;
+            cell.dataset.placeholder = label;
             headRow.appendChild(cell);
           }
           head.appendChild(headRow);
@@ -902,6 +1013,7 @@ if (article) {
           const bodyRow = document.createElement('tr');
           for (let cell = 0; cell < 2; cell += 1) {
             const td = document.createElement('td');
+            td.dataset.placeholder = 'Empty';
             td.appendChild(document.createElement('br'));
             bodyRow.appendChild(td);
           }
@@ -1174,7 +1286,7 @@ if (article) {
 
     document.addEventListener('selectionchange', updateBubble);
 
-    /* -- title, tags, subject --------------------------------------------- */
+    /* -- title, tags, icon ------------------------------------------------ */
 
     const plainPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData('text/plain');
@@ -1198,21 +1310,15 @@ if (article) {
 
     tagsEl?.addEventListener('input', schedule);
     tagsEl?.addEventListener('blur', flush);
+    noteIconInput?.addEventListener('change', schedule);
 
-    subjectEl?.addEventListener('change', () => {
-      const band = subjectEl.selectedOptions[0]?.dataset.band || 'transparent';
-      subjectDot?.style.setProperty('--band', band);
-      schedule();
-    });
-
-    article.querySelector<HTMLButtonElement>('[data-focus-title]')?.addEventListener('click', () => {
-      titleEl.focus();
-      const range = document.createRange();
-      range.selectNodeContents(titleEl);
-      range.collapse(false);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
+    // Pressing Done stops editing; save what is pending and put the editing UI
+    // away without touching the content.
+    window.addEventListener('note:flush', () => {
+      chip.hidden = true;
+      if (bubble) bubble.hidden = true;
+      closeSlash();
+      flush();
     });
 
     window.addEventListener('keydown', (event) => {

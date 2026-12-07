@@ -1,5 +1,6 @@
 ---
-import { BookOpen, FileText } from '@lucide/astro';
+import { Pencil, Plus } from '@lucide/astro';
+import Icon from '../../components/Icon.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../lib/subjects';
 import { formatDate } from '../../lib/wiki';
@@ -15,50 +16,112 @@ export async function getStaticPaths() {
 
 const { subject } = Astro.props;
 const label = `${subject.count} ${subject.count === 1 ? 'note' : 'notes'}`;
+const pageLabel = `${subject.subpages.length} ${subject.subpages.length === 1 ? 'page' : 'pages'}`;
+const unfiled = subject.notes.filter((note) => !note.page);
 ---
 
 <BaseLayout title={subject.name} description={`${subject.name} notes.`} section={subject.id}>
   <header class="page-head page-head--subject" style={subject.style}>
     <span class="subject-icon" aria-hidden="true">
-      <BookOpen size={22} stroke-width={1.7} />
+      <Icon name={subject.icon} size={22} strokeWidth={1.7} />
     </span>
     <div class="page-head-text">
       <h1 class="page-title">{subject.name}</h1>
-      <p class="page-sub">{label}</p>
+      <p class="page-sub">{label} · {pageLabel}</p>
     </div>
-    <a class="btn btn--primary btn--sm page-head-action" href={`/new?subject=${subject.id}`}>New page</a>
+    <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
+      <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+      Add page
+    </a>
   </header>
 
   {
-    subject.pages.length > 0 ? (
-      <ul class="note-list note-list--pages">
-        {subject.pages.map((page) => (
-          <li>
-            <a class="note-row" href={`/wiki/${page.id}`}>
-              <span class="note-file" aria-hidden="true">
-                <FileText size={17} stroke-width={1.8} />
-              </span>
-              <span class="note-row-main">
-                <span class="note-row-title">{page.title}</span>
-                {page.description && <span class="note-row-desc">{page.description}</span>}
-              </span>
-              <span class="note-row-meta">{page.updated ? formatDate(page.updated) : ''}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+    subject.subpages.length > 0 ? (
+      <div class="subpage-sections">
+        {subject.subpages.map((page) => {
+          const notes = subject.notes.filter((note) => note.page === page.id);
+          return (
+            <section class="subpage-section">
+              <div class="subpage-head">
+                <span class="subpage-icon" style={subject.style} aria-hidden="true">
+                  <Icon name={page.icon} size={16} />
+                </span>
+                <a class="subpage-name" href={`/subjects/${subject.id}/${page.slug}`}>
+                  {page.name}
+                </a>
+                <span class="subpage-count">{notes.length ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : 'Empty'}</span>
+                <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
+                  <Plus size={13} stroke-width={2.1} aria-hidden="true" />
+                  New note
+                </a>
+              </div>
+
+              {notes.length > 0 ? (
+                <ul class="note-list">
+                  {notes.map((note) => (
+                    <li>
+                      <a class="note-row" href={`/wiki/${note.id}`}>
+                        <span class="note-icon">
+                          <Icon name={note.icon} size={15} />
+                        </span>
+                        <span class="note-row-main">
+                          <span class="note-row-title">{note.title}</span>
+                          {note.description && <span class="note-row-desc">{note.description}</span>}
+                        </span>
+                        <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="subpage-empty">Nothing in this page yet.</p>
+              )}
+            </section>
+          );
+        })}
+      </div>
     ) : (
       <div class="empty-state">
-        <p>No notes in {subject.name} yet.</p>
-        <a class="btn btn--primary btn--sm" href={`/new?subject=${subject.id}`}>
-          Add the first note
+        <p>A page is a subtopic of {subject.name} that holds notes, like “Algebra” or “Cells”.</p>
+        <a class="btn btn--primary btn--sm" href={`/subjects/${subject.id}/new`}>
+          Add the first page
         </a>
       </div>
     )
   }
 
+  {
+    unfiled.length > 0 && (
+      <section class="section">
+        <div class="section-head">
+          <h2 class="section-title">Notes</h2>
+          <span class="section-note">Written before pages</span>
+        </div>
+        <ul class="note-list">
+          {unfiled.map((note) => (
+            <li>
+              <a class="note-row" href={`/wiki/${note.id}`}>
+                <span class="note-icon">
+                  <Icon name={note.icon} size={15} />
+                </span>
+                <span class="note-row-main">
+                  <span class="note-row-title">{note.title}</span>
+                  {note.description && <span class="note-row-desc">{note.description}</span>}
+                </span>
+                <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
   <p class="home-foot">
-    <a href="/subjects/new">Add another subject</a>
+    <a href={`/subjects/${subject.id}/edit`}>
+      <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+      Edit subject
+    </a>
     <span class="dot-sep" aria-hidden="true">·</span>
     <a href="/">All subjects</a>
   </p>

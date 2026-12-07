@@ -1,0 +1,121 @@
+---
+import { ArrowLeft } from '@lucide/astro';
+import IconPicker from '../../../components/IconPicker.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { COLOR_KEYS, colorFor } from '../../../lib/palette';
+import { getSubjects } from '../../../lib/subjects';
+
+export async function getStaticPaths() {
+  const subjects = await getSubjects();
+
+  return subjects.map((subject) => ({
+    params: { slug: subject.id },
+    props: { subject },
+  }));
+}
+
+const { subject } = Astro.props;
+---
+
+<BaseLayout title={`Edit ${subject.name}`} description={`Edit ${subject.name}.`} section={subject.id}>
+  <div class="subject-form" data-subject-page>
+    <a class="editor-back" href={`/subjects/${subject.id}`}>
+      <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
+      {subject.name}
+    </a>
+
+    <h1 class="page-title">Edit subject</h1>
+    <p class="page-sub">Rename it, change its colour, or give it a different icon.</p>
+
+    <form data-subject-form data-subject-id={subject.id} novalidate>
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input name="name" type="text" value={subject.name} autocomplete="off" required />
+      </label>
+
+      <div class="field">
+        <span class="field-label">Colour</span>
+        <div class="swatches swatches--large">
+          {
+            COLOR_KEYS.map((key) => (
+              <label class="swatch-label">
+                <input
+                  type="radio"
+                  name="color"
+                  value={key}
+                  checked={key === subject.color}
+                  aria-label={`${key} colour`}
+                />
+                <span class="swatch swatch--large" style={`--band:${colorFor(key).band}`} title={key}></span>
+              </label>
+            ))
+          }
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Icon</span>
+        <IconPicker name="icon" value={subject.icon} label="Subject icon" />
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn--ghost" href={`/subjects/${subject.id}`}>Cancel</a>
+        <button class="btn btn--primary" type="submit">Save changes</button>
+      </div>
+
+      <p class="editor-status" data-status role="status" aria-live="polite"></p>
+    </form>
+
+  </div>
+</BaseLayout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-subject-form]');
+  const status = document.querySelector<HTMLElement>('[data-status]');
+  const subjectId = form?.dataset.subjectId ?? '';
+
+  const setStatus = (message: string, tone: '' | 'ok' | 'error' = '') => {
+    if (!status) return;
+    status.textContent = message;
+    status.className = tone ? `editor-status is-${tone}` : 'editor-status';
+  };
+
+  const request = async (method: string, payload: Record<string, unknown>) => {
+    const response = await fetch('/api/wiki/subject', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const result = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!response.ok || !result.ok) {
+      throw new Error(result.error || 'Could not save that change.');
+    }
+  };
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form) return;
+
+    const data = new FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    const color = String(data.get('color') ?? 'blue');
+    const icon = String(data.get('icon') ?? 'BookOpen');
+
+    if (!name) {
+      setStatus('A subject needs a name.', 'error');
+      form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
+      return;
+    }
+
+    setStatus('Saving…');
+
+    try {
+      await request('PUT', { id: subjectId, name, color, icon });
+      setStatus('Saved. Opening the subject…', 'ok');
+      window.location.assign(`/subjects/${subjectId}`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save that change.', 'error');
+    }
+  });
+
+</script>

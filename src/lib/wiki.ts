@@ -6,6 +6,10 @@ export type WikiPage = {
   description: string;
   tags: string[];
   subject?: string;
+  /** id of the page (subtopic) this note sits in, e.g. "mathematics/algebra" */
+  page?: string;
+  /** Lucide icon name */
+  icon: string;
   updated?: Date;
   order: number;
 };
@@ -21,6 +25,8 @@ export async function getWikiPages(): Promise<WikiPage[]> {
       description: entry.data.description,
       tags: entry.data.tags,
       subject: entry.data.subject,
+      page: entry.data.page,
+      icon: entry.data.icon,
       updated: entry.data.updated,
       order: entry.data.order,
     }))

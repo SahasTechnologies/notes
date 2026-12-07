@@ -1,6 +1,6 @@
 ---
 import { ArrowLeft } from '@lucide/astro';
-import { COLOR_KEYS, colorFor, type SubjectColor } from '../lib/palette';
+import IconPicker from './IconPicker.astro';
 
 interface Props {
   mode: 'new' | 'edit';
@@ -9,26 +9,48 @@ interface Props {
   description: string;
   tags: string[];
   body: string;
-  subject?: string;
+  icon?: string;
   order?: number;
-  subjects: { id: string; name: string; color: SubjectColor }[];
+  /** the page (subtopic) this note is written in */
+  page?: { id: string; name: string; slug: string };
+  /** the subject that owns the page */
+  subject?: { id: string; name: string };
 }
 
-const { mode, slug, title, description, tags, body, subject = '', order = 100, subjects } = Astro.props;
-const selected = subjects.find((entry) => entry.id === subject);
-const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
+const {
+  mode,
+  slug,
+  title,
+  description,
+  tags,
+  body,
+  icon = 'FileText',
+  order = 100,
+  page,
+  subject,
+} = Astro.props;
+
+const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/';
 ---
 
-<div class="editor" data-editor data-mode={mode} data-original-slug={mode === 'edit' ? slug : ''} data-order={order}>
+<div
+  class="editor"
+  data-editor
+  data-mode={mode}
+  data-original-slug={mode === 'edit' ? slug : ''}
+  data-order={order}
+  data-page-id={page?.id ?? ''}
+  data-subject-id={subject?.id ?? ''}
+>
   <form data-editor-form novalidate>
     <div class="editor-top">
       <a class="editor-back" href={cancelHref}>
         <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
-        {mode === 'new' ? 'All subjects' : 'Back to page'}
+        {page ? page.name : 'All subjects'}
       </a>
       <div class="editor-actions">
         <button class="btn btn--ghost btn--sm" type="button" data-download>Download .md</button>
-        <button class="btn btn--primary btn--sm" type="submit">Save page</button>
+        <button class="btn btn--primary btn--sm" type="submit">Save note</button>
       </div>
     </div>
 
@@ -39,40 +61,24 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
       value={title}
       placeholder="Untitled"
       autocomplete="off"
-      aria-label="Page title"
+      aria-label="Note title"
       required
     />
 
     <div class="props">
       <div class="prop">
-        <label class="prop-key" for="prop-subject">Subject</label>
-        <div class="prop-value">
-          <span class="subject-dot" data-subject-dot style={`--band:${colorFor(selected?.color).band}`} aria-hidden="true"></span>
-          <select id="prop-subject" name="subject" data-subject-select>
-            <option value="" data-band="">No subject</option>
-            {subjects.map((entry) => (
-              <option value={entry.id} data-band={colorFor(entry.color).band} selected={entry.id === subject}>
-                {entry.name}
-              </option>
-            ))}
-            <option value="__new" data-band="">+ New subject…</option>
-          </select>
+        <span class="prop-key">In</span>
+        <div class="prop-value prop-destination">
+          {subject && <a href={`/subjects/${subject.id}`}>{subject.name}</a>}
+          {page && subject && <span class="prop-sep" aria-hidden="true">/</span>}
+          {page && <a href={`/subjects/${subject?.id}/${page.slug}`}>{page.name}</a>}
         </div>
       </div>
 
-      <div class="new-subject" data-new-subject hidden>
-        <input type="text" data-new-subject-name placeholder="New subject name" autocomplete="off" />
-        <div class="swatches" data-swatches>
-          {COLOR_KEYS.map((key) => (
-            <button
-              type="button"
-              class:list={['swatch', { 'is-selected': key === 'blue' }]}
-              data-color={key}
-              style={`--band:${colorFor(key).band}`}
-              aria-label={key}
-              title={key}
-            ></button>
-          ))}
+      <div class="prop">
+        <span class="prop-key">Icon</span>
+        <div class="prop-value">
+          <IconPicker name="icon" value={icon} label="Note icon" />
         </div>
       </div>
 
@@ -101,7 +107,7 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
         <label class="prop-key" for="prop-slug">Slug</label>
         <div class="prop-value prop-value--slug">
           <span class="slug-prefix">/wiki/</span>
-          <input id="prop-slug" name="slug" type="text" value={slug} placeholder="page-slug" autocomplete="off" spellcheck="false" />
+          <input id="prop-slug" name="slug" type="text" value={slug} placeholder="note-slug" autocomplete="off" spellcheck="false" />
         </div>
       </div>
     </div>
@@ -139,20 +145,14 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
   const slugInput = form?.querySelector<HTMLInputElement>('[name="slug"]');
   const tagsInput = form?.querySelector<HTMLInputElement>('[name="tags"]');
   const descriptionInput = form?.querySelector<HTMLInputElement>('[name="description"]');
+  const iconInput = form?.querySelector<HTMLInputElement>('[name="icon"]');
   const bodyInput = form?.querySelector<HTMLTextAreaElement>('[data-body]');
-  const subjectSelect = form?.querySelector<HTMLSelectElement>('[data-subject-select]');
-  const subjectDot = form?.querySelector<HTMLElement>('[data-subject-dot]');
 
   const preview = root?.querySelector<HTMLElement>('[data-preview]');
   const panes = root?.querySelector<HTMLElement>('[data-panes]');
   const status = root?.querySelector<HTMLElement>('[data-status]');
   const count = root?.querySelector<HTMLElement>('[data-count]');
   const downloadButton = root?.querySelector<HTMLButtonElement>('[data-download]');
-
-  const newSubject = form?.querySelector<HTMLElement>('[data-new-subject]');
-  const newSubjectName = form?.querySelector<HTMLInputElement>('[data-new-subject-name]');
-  const swatches = Array.from(form?.querySelectorAll<HTMLButtonElement>('[data-swatches] .swatch') ?? []);
-  let newSubjectColor = swatches[0]?.dataset.color ?? 'blue';
 
   if (form && root && titleInput && slugInput && bodyInput && preview && panes && status) {
     const markdown = new Marked({ gfm: true });
@@ -165,21 +165,6 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
       status.className = tone ? `editor-status is-${tone}` : 'editor-status';
     };
 
-    const subjectValue = () => {
-      const value = subjectSelect?.value ?? '';
-      return value === '__new' ? '' : value;
-    };
-
-    // /new?subject=mathematics preselects a subject, including on a static host.
-    const requestedSubject = new URLSearchParams(window.location.search).get('subject');
-    if (requestedSubject && subjectSelect) {
-      const option = Array.from(subjectSelect.options).find((entry) => entry.value === requestedSubject);
-      if (option) {
-        subjectSelect.value = requestedSubject;
-        subjectDot?.style.setProperty('--band', option.dataset.band || 'transparent');
-      }
-    }
-
     const fields = () => ({
       title: titleInput.value.trim(),
       slug: slugifyPath(slugInput.value || titleInput.value),
@@ -188,7 +173,9 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
         .split(',')
         .map((tag) => tag.trim())
         .filter(Boolean),
-      subject: subjectValue(),
+      icon: iconInput?.value ?? 'FileText',
+      page: root.dataset.pageId ?? '',
+      subject: root.dataset.subjectId ?? '',
       body: bodyInput.value,
     });
 
@@ -221,6 +208,10 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
       }),
     );
 
+    form.querySelector('[name="icon"]')?.addEventListener('change', () => {
+      dirty = true;
+    });
+
     bodyInput.addEventListener('input', () => {
       dirty = true;
       scheduleRender();
@@ -233,23 +224,6 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
       bodyInput.value = `${value.slice(0, selectionStart)}  ${value.slice(selectionEnd)}`;
       bodyInput.selectionStart = bodyInput.selectionEnd = selectionStart + 2;
       dirty = true;
-    });
-
-    subjectSelect?.addEventListener('change', () => {
-      const option = subjectSelect.selectedOptions[0];
-      const band = option?.dataset.band || 'transparent';
-
-      if (subjectDot) subjectDot.style.setProperty('--band', band);
-      if (newSubject) newSubject.hidden = subjectSelect.value !== '__new';
-      if (subjectSelect.value === '__new') newSubjectName?.focus();
-      dirty = true;
-    });
-
-    swatches.forEach((swatch) => {
-      swatch.addEventListener('click', () => {
-        newSubjectColor = swatch.dataset.color ?? 'blue';
-        swatches.forEach((other) => other.classList.toggle('is-selected', other === swatch));
-      });
     });
 
     root.querySelectorAll<HTMLButtonElement>('[data-pane]').forEach((tab) => {
@@ -301,30 +275,6 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
       setStatus('Saving…');
 
       try {
-        if (subjectSelect?.value === '__new') {
-          const name = newSubjectName?.value.trim() ?? '';
-          if (!name) {
-            setStatus('Give the new subject a name.', 'error');
-            newSubjectName?.focus();
-            throw Object.assign(new Error(''), { handled: true });
-          }
-
-          const created = await fetch('/api/wiki/subject', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, color: newSubjectColor }),
-          });
-          const result = (await created.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
-
-          if (!created.ok || !result.ok) {
-            throw Object.assign(new Error(result.error || 'Could not add that subject.'), {
-              status: created.status,
-            });
-          }
-
-          data.subject = result.id ?? '';
-        }
-
         const response = await fetch('/api/wiki/save', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -344,10 +294,8 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
         }
 
         dirty = false;
-        setStatus('Saved. Opening the page…', 'ok');
+        setStatus('Saved. Opening the note…', 'ok');
 
-        // The dev server reloads the content collection a moment after the file
-        // lands, so give the new route a chance to exist before opening it.
         const target = `/wiki/${result.slug}`;
         for (let attempt = 0; attempt < 8; attempt += 1) {
           const check = await fetch(target, { method: 'GET' });
@@ -356,8 +304,6 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
         }
         window.location.assign(target);
       } catch (error) {
-        if ((error as Error & { handled?: boolean }).handled) return;
-
         const statusCode = (error as Error & { status?: number }).status;
         const offline = statusCode === 404 || statusCode === 405 || error instanceof TypeError;
 
@@ -368,7 +314,7 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
           );
           downloadButton?.classList.add('is-prompted');
         } else {
-          setStatus(error instanceof Error ? error.message : 'Could not save the page.', 'error');
+          setStatus(error instanceof Error ? error.message : 'Could not save the note.', 'error');
         }
       }
     });

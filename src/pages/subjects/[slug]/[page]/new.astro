@@ -1,0 +1,59 @@
+---
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import WikiEditor from '../../../../components/WikiEditor.astro';
+import { getSubjects } from '../../../../lib/subjects';
+import { getSubpages, type Subpage } from '../../../../lib/subpages';
+
+export async function getStaticPaths() {
+  const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
+
+  return subpages
+    .filter((subpage) => subjects.some((subject) => subject.id === subpage.subject))
+    .map((subpage) => ({
+      params: { slug: subpage.subject, page: subpage.slug },
+      props: { subpage },
+    }));
+}
+
+interface Props {
+  subpage: Subpage;
+}
+
+const { subpage } = Astro.props;
+const subjects = await getSubjects();
+const subject = subjects.find((entry) => entry.id === subpage.subject);
+---
+
+{
+  subject ? (
+    <BaseLayout
+      title={`New note · ${subpage.name}`}
+      description={`Write a note in ${subpage.name}.`}
+      wide
+      currentPage={subpage.id}
+      section={subject.id}
+    >
+      <WikiEditor
+        mode="new"
+        slug=""
+        title=""
+        description=""
+        tags={[]}
+        body=""
+        icon="FileText"
+        page={{ id: subpage.id, name: subpage.name, slug: subpage.slug }}
+        subject={{ id: subject.id, name: subject.name }}
+      />
+    </BaseLayout>
+  ) : (
+    <BaseLayout title="New note" description="This page has no subject." section="home">
+      <div class="subject-form">
+        <h1 class="page-title">This page has no subject</h1>
+        <p class="page-sub">Its subject may have been deleted.</p>
+        <p class="home-foot">
+          <a href="/">All subjects</a>
+        </p>
+      </div>
+    </BaseLayout>
+  )
+}
