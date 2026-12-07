@@ -6,6 +6,7 @@ import { getSubjects } from '../lib/subjects';
 import { formatDate, getWikiPages } from '../lib/wiki';
 
 const [subjects, pages] = await Promise.all([getSubjects(), getWikiPages()]);
+const canWrite = import.meta.env.DEV;
 
 const subjectName = (id?: string) => subjects.find((subject) => subject.id === id)?.name ?? 'Unsorted';
 
@@ -48,36 +49,48 @@ const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}
               </span>
             </span>
           </a>
-          <a
-            class="subject-edit"
-            href={`/subjects/${subject.id}/edit`}
-            aria-label={`Edit ${subject.name}`}
-            title="Edit subject"
-          >
-            <Pencil size={14} stroke-width={1.9} aria-hidden="true" />
-          </a>
+          {
+            canWrite && (
+              <a
+                class="subject-edit"
+                href={`/subjects/${subject.id}/edit`}
+                aria-label={`Edit ${subject.name}`}
+                title="Edit subject"
+              >
+                <Pencil size={14} stroke-width={1.9} aria-hidden="true" />
+              </a>
+            )
+          }
         </div>
       ))
     }
 
-    <a class="subject-card subject-card--new" href="/subjects/new">
-      <span class="subject-body">
-        <span class="subject-card-plus" aria-hidden="true">
-          <Plus size={22} stroke-width={1.7} />
-        </span>
-        <span class="subject-card-title">Add subject</span>
-        <span class="subject-card-meta">Name it, pick a colour and icon</span>
-      </span>
-    </a>
+    {
+      canWrite && (
+        <a class="subject-card subject-card--new" href="/subjects/new">
+          <span class="subject-body">
+            <span class="subject-card-plus" aria-hidden="true">
+              <Plus size={22} stroke-width={1.7} />
+            </span>
+            <span class="subject-card-title">Add subject</span>
+            <span class="subject-card-meta">Name it, pick a colour and icon</span>
+          </span>
+        </a>
+      )
+    }
   </div>
 
   {
     subjects.length === 0 && (
       <div class="empty-state">
         <p>No subjects yet.</p>
-        <a class="btn btn--primary btn--sm" href="/subjects/new">
-          Create your first subject
-        </a>
+        {
+          canWrite && (
+            <a class="btn btn--primary btn--sm" href="/subjects/new">
+              Create your first subject
+            </a>
+          )
+        }
       </div>
     )
   }
@@ -111,7 +124,9 @@ const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}
     }
   </section>
 
-  <p class="home-foot">
-    Hover a subject to edit its name, colour or icon. Every new note lives inside a page.
-  </p>
+  {
+    canWrite && (
+      <p class="home-foot">Hover a subject to edit its name, colour or icon. Every new note lives inside a page.</p>
+    )
+  }
 </BaseLayout>

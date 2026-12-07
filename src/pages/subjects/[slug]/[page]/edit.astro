@@ -1,0 +1,112 @@
+---
+import { ArrowLeft } from '@lucide/astro';
+import IconPicker from '../../../../components/IconPicker.astro';
+import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import { getSubjects } from '../../../../lib/subjects';
+import { getSubpages, type Subpage } from '../../../../lib/subpages';
+
+export async function getStaticPaths() {
+  if (!import.meta.env.DEV) return [];
+  const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
+
+  return subpages
+    .filter((subpage) => subjects.some((subject) => subject.id === subpage.subject))
+    .map((subpage) => ({
+      params: { slug: subpage.subject, page: subpage.slug },
+      props: { subpage },
+    }));
+}
+
+interface Props {
+  subpage: Subpage;
+}
+
+const { subpage } = Astro.props;
+const subjects = await getSubjects();
+const subject = subjects.find((entry) => entry.id === subpage.subject);
+---
+
+<BaseLayout
+  title={`Edit ${subpage.name}`}
+  description={`Edit ${subpage.name}.`}
+  section={subpage.subject}
+  currentPage={subpage.id}
+>
+  <div class="subject-form" data-page-form-root>
+    <a class="editor-back" href={`/subjects/${subpage.subject}/${subpage.slug}`}>
+      <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
+      {subpage.name}
+    </a>
+
+    <h1 class="page-title">Edit page</h1>
+    <p class="page-sub">Rename this page or change its icon. The notes inside it stay where they are.</p>
+
+    <form data-page-edit-form data-page-id={subpage.id} data-page-subject={subpage.subject} data-page-slug={subpage.slug} novalidate>
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input name="name" type="text" value={subpage.name} autocomplete="off" required />
+      </label>
+
+      <div class="field">
+        <span class="field-label">Icon</span>
+        <IconPicker name="icon" value={subpage.icon} label="Page icon" />
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn--ghost" href={`/subjects/${subpage.subject}/${subpage.slug}`}>Cancel</a>
+        <button class="btn btn--primary" type="submit">Save changes</button>
+      </div>
+
+      <p class="editor-status" data-status role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</BaseLayout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-page-edit-form]');
+  const status = document.querySelector<HTMLElement>('[data-status]');
+  const id = form?.dataset.pageId ?? '';
+  const subject = form?.dataset.pageSubject ?? '';
+  const slug = form?.dataset.pageSlug ?? '';
+
+  const setStatus = (message: string, tone: '' | 'ok' | 'error' = '') => {
+    if (!status) return;
+    status.textContent = message;
+    status.className = tone ? `editor-status is-${tone}` : 'editor-status';
+  };
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form) return;
+
+    const data = new FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    const icon = String(data.get('icon') ?? 'FileText');
+
+    if (!name) {
+      setStatus('A page needs a name.', 'error');
+      form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
+      return;
+    }
+
+    setStatus('Saving…');
+
+    try {
+      const response = await fetch('/api/wiki/page', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, name, icon }),
+      });
+      const result = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'Could not save that change.');
+      }
+
+      setStatus('Saved. Opening the page…', 'ok');
+      window.location.assign(`/subjects/${subject}/${slug}`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save that change.', 'error');
+    }
+  });
+</script>

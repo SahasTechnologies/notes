@@ -5,6 +5,8 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../../lib/subjects';
 
 export async function getStaticPaths() {
+  // Writing is a local-editor feature; the static deploy has no API.
+  if (!import.meta.env.DEV) return [];
   const subjects = await getSubjects();
 
   return subjects.map((subject) => ({

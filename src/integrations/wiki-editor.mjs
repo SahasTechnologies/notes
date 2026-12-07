@@ -41,6 +41,8 @@ const COLORS = new Set([
   'brown',
 ]);
 const RESERVED_PAGE_SLUGS = new Set(['new', 'edit']);
+// /subjects/new is the new-subject form, so a subject cannot take that id.
+const RESERVED_SUBJECT_SLUGS = new Set(['new']);
 const MAX_BODY_BYTES = 1_000_000;
 
 const ICON_LOOKUP = new Map(Object.keys(icons).map((name) => [name.toLowerCase(), name]));
@@ -59,7 +61,7 @@ const normalizeIcon = (value, fallback = 'FileText') => {
     .join('');
 
   if (icons[pascal]) return pascal;
-  return ICON_LOOKUP.get(raw.toLowerCase()) ?? fallback;
+  return ICON_LOOKUP.get(pascal.toLowerCase()) ?? ICON_LOOKUP.get(raw.toLowerCase()) ?? fallback;
 };
 
 const yamlString = (value) => JSON.stringify(String(value ?? ''));
@@ -84,7 +86,7 @@ const normalizeTags = (value) => {
   return [...new Set(list.map((tag) => String(tag).trim()).filter(Boolean))];
 };
 
-function toMarkdown({ title, description, tags, subject, page, icon, body, order }) {
+function toMarkdown({ title, description, tags, subject, page, icon, body, order, extra = [] }) {
   const lines = ['---', `title: ${yamlString(title)}`];
   if (description) lines.push(`description: ${yamlString(description)}`);
 
@@ -99,8 +101,26 @@ function toMarkdown({ title, description, tags, subject, page, icon, body, order
   if (page) lines.push(`page: ${yamlString(page)}`);
   if (icon) lines.push(`icon: ${yamlString(icon)}`);
   lines.push(`updated: ${todayISO()}`);
-  lines.push(`order: ${order}`, '---', '', body.trim(), '');
+  lines.push(`order: ${order}`);
+  // Keep scalar frontmatter this editor does not own, such as `draft: true`.
+  for (const line of extra) lines.push(line);
+  lines.push('---', '', body.trim(), '');
   return lines.join('\n');
+}
+
+const MANAGED_KEYS = new Set(['title', 'description', 'tags', 'subject', 'page', 'icon', 'updated', 'order']);
+
+/** Simple scalar frontmatter lines the save should not silently drop. */
+function preservedFrontmatter(source) {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source);
+  if (!block) return [];
+
+  const kept = [];
+  for (const line of block[1].split(/\r?\n/)) {
+    const match = /^([A-Za-z][\w-]*):\s+(\S.*)$/.exec(line);
+    if (match && !MANAGED_KEYS.has(match[1])) kept.push(`${match[1]}: ${match[2]}`.trimEnd());
+  }
+  return kept;
 }
 
 function sendJson(res, status, payload) {
@@ -230,7 +250,10 @@ export default function wikiEditor() {
                     }
 
                     const method = req.method ?? 'GET';
-                    const allowed = route === '/api/wiki/subject' ? ['POST', 'PUT'] : ['POST'];
+                    const allowed =
+                      route === '/api/wiki/subject' || route === '/api/wiki/page'
+                        ? ['POST', 'PUT']
+                        : ['POST'];
                     if (!allowed.includes(method)) {
                       return sendJson(res, 405, { error: 'Method not allowed.' });
                     }
@@ -263,6 +286,9 @@ export default function wikiEditor() {
                         if (!SLUG_PATTERN.test(id)) {
                           throw badRequest('That name needs at least one letter or number.');
                         }
+                        if (RESERVED_SUBJECT_SLUGS.has(id)) {
+                          throw badRequest('“new” is a reserved subject name.');
+                        }
                         if (list.some((entry) => entry.id === id)) {
                           throw badRequest(`A subject called “${name}” already exists.`);
                         }
@@ -282,11 +308,23 @@ export default function wikiEditor() {
                       }
 
                       if (route === '/api/wiki/page') {
-                        const subject = String(payload.subject ?? '').trim();
                         const name = String(payload.name ?? '').trim();
                         const icon = normalizeIcon(payload.icon, 'FileText');
                         if (!name) throw badRequest('A page needs a name.');
 
+                        const file = path.resolve(root, PAGES_FILE);
+                        if (method === 'PUT') {
+                          const id = String(payload.id ?? '').trim();
+                          const list = await readPages(file);
+                          const index = list.findIndex((entry) => entry.id === id);
+                          if (index < 0) throw badRequest('That page does not exist.', 404);
+
+                          list[index] = { ...list[index], name, icon };
+                          await fs.writeFile(file, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+                          return sendJson(res, 200, { ok: true, id, name, icon });
+                        }
+
+                        const subject = String(payload.subject ?? '').trim();
                         const slug = slugify(name);
                         if (!SLUG_PATTERN.test(slug)) {
                           throw badRequest('That name needs at least one letter or number.');
@@ -300,7 +338,6 @@ export default function wikiEditor() {
                           throw badRequest('That subject does not exist yet.');
                         }
 
-                        const file = path.resolve(root, PAGES_FILE);
                         const list = await readPages(file);
                         const id = `${subject}/${slug}`;
                         if (list.some((entry) => entry.id === id)) {
@@ -355,8 +392,9 @@ export default function wikiEditor() {
                       // never overwrite an existing note from the "new page" form.
                       let order = 100;
                       let exists = false;
+                      let previous = '';
                       try {
-                        const previous = await fs.readFile(file, 'utf8');
+                        previous = await fs.readFile(file, 'utf8');
                         exists = true;
                         const match = /^order:\s*(\d+)\s*$/m.exec(previous);
                         if (match) order = Number(match[1]);
@@ -386,6 +424,7 @@ export default function wikiEditor() {
                           icon: normalizeIcon(payload.icon, 'FileText'),
                           body: String(payload.body ?? ''),
                           order,
+                          extra: preservedFrontmatter(previous),
                         }),
                         'utf8',
                       );

@@ -37,12 +37,6 @@ export function todayISO(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** Strip a leading YAML frontmatter block, leaving the Markdown body. */
-export function splitFrontmatter(source: string): { body: string } {
-  const match = /^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/.exec(source);
-  return { body: match ? source.slice(match[0].length) : source };
-}
-
 const yamlString = (value: string) => JSON.stringify(String(value ?? ''));
 
 /** Build a complete Markdown file (frontmatter + body) from editor fields. */

@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, Plus } from '@lucide/astro';
+import { ArrowLeft, Pencil, Plus } from '@lucide/astro';
 import Icon from '../../../components/Icon.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../../lib/subjects';
@@ -22,6 +22,7 @@ interface Props {
 }
 
 const { subpage } = Astro.props;
+const canWrite = import.meta.env.DEV;
 const subjects = await getSubjects();
 const subject = subjects.find((entry) => entry.id === subpage.subject);
 const notes = subject?.notes.filter((note) => note.page === subpage.id) ?? [];
@@ -57,10 +58,14 @@ const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
       <h1 class="page-title">{subpage.name}</h1>
       <p class="page-sub">{label}</p>
     </div>
-    <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
-      <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-      New note
-    </a>
+    {
+      canWrite && (
+        <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
+          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+          New note
+        </a>
+      )
+    }
   </header>
 
   {
@@ -84,9 +89,13 @@ const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
     ) : (
       <div class="empty-state">
         <p>No notes in {subpage.name} yet. Start with the first one.</p>
-        <a class="btn btn--primary btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
-          Add a note
-        </a>
+        {
+          canWrite && (
+            <a class="btn btn--primary btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
+              Add a note
+            </a>
+          )
+        }
       </div>
     )
   }
@@ -96,6 +105,17 @@ const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
       <ArrowLeft size={13} stroke-width={1.9} aria-hidden="true" />
       {subject?.name ?? 'Subject'}
     </a>
+    {
+      canWrite && (
+        <>
+          <span class="dot-sep" aria-hidden="true">·</span>
+          <a href={`/subjects/${subpage.subject}/${subpage.slug}/edit`}>
+            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+            Edit page
+          </a>
+        </>
+      )
+    }
     <span class="dot-sep" aria-hidden="true">·</span>
     <a href="/">All subjects</a>
   </p>

@@ -6,6 +6,7 @@ import { COLOR_KEYS, colorFor } from '../../../lib/palette';
 import { getSubjects } from '../../../lib/subjects';
 
 export async function getStaticPaths() {
+  if (!import.meta.env.DEV) return [];
   const subjects = await getSubjects();
 
   return subjects.map((subject) => ({

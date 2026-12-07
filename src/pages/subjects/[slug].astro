@@ -15,9 +15,11 @@ export async function getStaticPaths() {
 }
 
 const { subject } = Astro.props;
+const canWrite = import.meta.env.DEV;
 const label = `${subject.count} ${subject.count === 1 ? 'note' : 'notes'}`;
 const pageLabel = `${subject.subpages.length} ${subject.subpages.length === 1 ? 'page' : 'pages'}`;
-const unfiled = subject.notes.filter((note) => !note.page);
+const pageIds = new Set(subject.subpages.map((page) => page.id));
+const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.page));
 ---
 
 <BaseLayout title={subject.name} description={`${subject.name} notes.`} section={subject.id}>
@@ -29,10 +31,14 @@ const unfiled = subject.notes.filter((note) => !note.page);
       <h1 class="page-title">{subject.name}</h1>
       <p class="page-sub">{label} · {pageLabel}</p>
     </div>
-    <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
-      <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-      Add page
-    </a>
+    {
+      canWrite && (
+        <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
+          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+          Add page
+        </a>
+      )
+    }
   </header>
 
   {
@@ -50,10 +56,14 @@ const unfiled = subject.notes.filter((note) => !note.page);
                   {page.name}
                 </a>
                 <span class="subpage-count">{notes.length ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : 'Empty'}</span>
-                <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
-                  <Plus size={13} stroke-width={2.1} aria-hidden="true" />
-                  New note
-                </a>
+                {
+                  canWrite && (
+                    <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
+                      <Plus size={13} stroke-width={2.1} aria-hidden="true" />
+                      New note
+                    </a>
+                  )
+                }
               </div>
 
               {notes.length > 0 ? (
@@ -83,9 +93,13 @@ const unfiled = subject.notes.filter((note) => !note.page);
     ) : (
       <div class="empty-state">
         <p>A page is a subtopic of {subject.name} that holds notes, like “Algebra” or “Cells”.</p>
-        <a class="btn btn--primary btn--sm" href={`/subjects/${subject.id}/new`}>
-          Add the first page
-        </a>
+        {
+          canWrite && (
+            <a class="btn btn--primary btn--sm" href={`/subjects/${subject.id}/new`}>
+              Add the first page
+            </a>
+          )
+        }
       </div>
     )
   }
@@ -95,7 +109,7 @@ const unfiled = subject.notes.filter((note) => !note.page);
       <section class="section">
         <div class="section-head">
           <h2 class="section-title">Notes</h2>
-          <span class="section-note">Written before pages</span>
+          <span class="section-note">Not in a page</span>
         </div>
         <ul class="note-list">
           {unfiled.map((note) => (
@@ -118,11 +132,17 @@ const unfiled = subject.notes.filter((note) => !note.page);
   }
 
   <p class="home-foot">
-    <a href={`/subjects/${subject.id}/edit`}>
-      <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-      Edit subject
-    </a>
-    <span class="dot-sep" aria-hidden="true">·</span>
+    {
+      canWrite && (
+        <>
+          <a href={`/subjects/${subject.id}/edit`}>
+            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+            Edit subject
+          </a>
+          <span class="dot-sep" aria-hidden="true">·</span>
+        </>
+      )
+    }
     <a href="/">All subjects</a>
   </p>
 </BaseLayout>

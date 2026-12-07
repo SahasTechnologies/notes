@@ -18,20 +18,20 @@ const setup = (root: Picker) => {
 
   if (!hidden || !trigger || !preview || !label || !panel || !search || !hint || !grid || !apply) return;
 
-  let value = normalizeIconName(hidden.value);
+  // `committed` is what the form will submit; typing only changes the
+  // preview, so closing without Apply can never silently change the icon.
+  let committed = normalizeIconName(hidden.value);
   let candidate = '';
 
   const paint = () => {
-    preview.innerHTML = iconSvg(value, 18);
-    label.textContent = value;
-    hidden.value = value;
+    preview.innerHTML = iconSvg(committed, 18);
+    label.textContent = committed;
+    hidden.value = committed;
   };
 
-  const choose = (name: string) => {
-    value = normalizeIconName(name);
-    paint();
-    close();
-    hidden.dispatchEvent(new Event('change', { bubbles: true }));
+  const paintPreview = (name: string) => {
+    preview.innerHTML = iconSvg(name, 18);
+    label.textContent = name;
   };
 
   const setOpen = (open: boolean) => {
@@ -42,6 +42,7 @@ const setup = (root: Picker) => {
       candidate = '';
       apply.hidden = true;
       hint.textContent = 'Pick one, or type a name like “Atom”.';
+      hint.classList.remove('is-missing');
       paintGrid();
       search.focus();
     }
@@ -53,33 +54,11 @@ const setup = (root: Picker) => {
     paint();
   };
 
-  const paintCandidate = () => {
-    const raw = search.value.trim();
-    const valid = raw.length > 0 && hasIcon(raw);
-    candidate = valid ? normalizeIconName(raw) : '';
-
-    apply.hidden = !valid;
-    if (!raw) {
-      hint.textContent = 'Pick one, or type a name like “Atom”.';
-      return;
-    }
-
-    if (valid) {
-      hint.textContent = `${candidate} — press Enter or Use this icon.`;
-      hint.classList.remove('is-missing');
-    } else {
-      hint.textContent = `No Lucide icon called “${raw}”. Check the name on lucide.dev/icons.`;
-      hint.classList.add('is-missing');
-    }
-
-    previewCandidate(candidate);
-  };
-
-  const previewCandidate = (name: string) => {
-    if (!name) return;
-    value = name;
-    preview.innerHTML = iconSvg(name, 18);
-    label.textContent = name;
+  const choose = (name: string) => {
+    committed = normalizeIconName(name);
+    paint();
+    close();
+    hidden.dispatchEvent(new Event('change', { bubbles: true }));
   };
 
   const paintGrid = () => {
@@ -90,11 +69,36 @@ const setup = (root: Picker) => {
       button.className = 'icon-grid-button';
       button.dataset.icon = preset;
       button.setAttribute('role', 'option');
-      button.setAttribute('aria-selected', String(preset === value));
+      button.setAttribute('aria-selected', String(preset === committed));
       button.setAttribute('title', preset);
       button.innerHTML = iconSvg(preset, 18);
-      if (preset === value) button.classList.add('is-active');
+      if (preset === committed) button.classList.add('is-active');
       grid.appendChild(button);
+    }
+  };
+
+  const paintCandidate = () => {
+    const raw = search.value.trim();
+    const valid = raw.length > 0 && hasIcon(raw);
+    candidate = valid ? normalizeIconName(raw) : '';
+
+    apply.hidden = !valid;
+
+    if (!raw) {
+      hint.textContent = 'Pick one, or type a name like “Atom”.';
+      hint.classList.remove('is-missing');
+      paintPreview(committed);
+      return;
+    }
+
+    if (valid) {
+      hint.textContent = `${candidate} — press Enter or Use this icon.`;
+      hint.classList.remove('is-missing');
+      paintPreview(candidate);
+    } else {
+      hint.textContent = `No Lucide icon called “${raw}”. Check the name on lucide.dev/icons.`;
+      hint.classList.add('is-missing');
+      paintPreview(committed);
     }
   };
 
@@ -117,7 +121,8 @@ const setup = (root: Picker) => {
 
   trigger.addEventListener('click', (event) => {
     event.stopPropagation();
-    setOpen(panel.hidden);
+    if (panel.hidden) setOpen(true);
+    else close();
   });
 
   panel.addEventListener('click', (event) => event.stopPropagation());

@@ -48,12 +48,3 @@ export async function getSubpages(): Promise<Subpage[]> {
   return pages;
 }
 
-export async function getSubpage(id: string | undefined): Promise<Subpage | undefined> {
-  if (!id) return undefined;
-  return pages.find((page) => page.id === id);
-}
-
-/** Pages belonging to one subject, in display order. */
-export function subpagesFor(pages: Subpage[], subject: string): Subpage[] {
-  return pages.filter((page) => page.subject === subject);
-}

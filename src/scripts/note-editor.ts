@@ -20,14 +20,13 @@ import {
 } from 'lucide';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
+import { iconSvg } from '../lib/icons';
 import { mountIconPickers } from './icon-picker';
 // VS Code Light+ colours, the same palette the server's Shiki blocks use. The
 // theme is injected as a string so it never lands in the production CSS.
 import hljsTheme from 'highlight.js/styles/vs.css?raw';
 
-const article = document.querySelector<HTMLElement>('[data-note][data-editable="true"]');
-
-if (article) {
+export function initNoteEditor(article: HTMLElement) {
   // highlight.js ships a Visual Studio palette rather than VS Code's Light+,
   // so the tokens that differ are corrected to the Shiki theme used for the
   // server-rendered blocks.
@@ -210,6 +209,23 @@ if (article) {
             year: 'numeric',
             timeZone: 'UTC',
           })}`;
+        }
+
+        // The read-only view is still on screen behind the editor; keep its
+        // icon and tag chips in step with what was just written.
+        const iconEl = article.querySelector<HTMLElement>('[data-note-icon]');
+        if (iconEl) iconEl.innerHTML = iconSvg(payload.icon, 26, 1.7);
+
+        const tagsList = article.querySelector<HTMLElement>('.note-tags');
+        if (tagsList) {
+          tagsList.replaceChildren(
+            ...payload.tags.map((tag) => {
+              const chip = document.createElement('span');
+              chip.className = 'tag';
+              chip.textContent = tag;
+              return chip;
+            }),
+          );
         }
 
         setStatus('Saved', 'saved');
@@ -457,6 +473,7 @@ if (article) {
     const closeLanguages = () => {
       chipList.hidden = true;
       chipTrigger.setAttribute('aria-expanded', 'false');
+      chip.classList.remove('is-above');
       chipLocked = false;
       updateChip();
     };
@@ -485,6 +502,14 @@ if (article) {
       paintChip();
       chipList.hidden = false;
       chipTrigger.setAttribute('aria-expanded', 'true');
+
+      // Near the bottom of the window the list opens upwards instead of
+      // running off the viewport.
+      chip.classList.remove('is-above');
+      const chipRect = chip.getBoundingClientRect();
+      if (chipRect.top + chipList.offsetHeight + 12 > window.innerHeight) {
+        chip.classList.add('is-above');
+      }
 
       const active = chipOptions[chipIndex];
       if (active) {

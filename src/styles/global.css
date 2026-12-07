@@ -270,22 +270,6 @@ pre {
   padding: 16px 8px 4px;
 }
 
-.icon-btn {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  font-size: 15px;
-  line-height: 1;
-  color: var(--muted);
-}
-
-.icon-btn:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
 .subject-list {
   display: flex;
   flex-direction: column;
@@ -390,19 +374,6 @@ pre {
   padding-left: 8px;
 }
 
-.subpage-dot {
-  display: block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--band, #c7c6c3);
-}
-
-.subpage-dot--empty {
-  background: var(--faint);
-}
-
 .subpage-title {
   min-width: 0;
   overflow: hidden;
@@ -494,25 +465,6 @@ pre {
   padding: 8px;
   font-size: 12.5px;
   color: var(--muted);
-}
-
-.sidebar-foot {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 10px 8px 2px;
-  border-top: 1px solid var(--line);
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.sidebar-foot a:hover {
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .dot-sep {
@@ -662,8 +614,8 @@ pre {
   place-items: center;
   width: 32px;
   height: 32px;
-  color: #fff;
-  background: rgba(255, 255, 255, 0.32);
+  color: var(--ink, #313f99);
+  background: rgba(255, 255, 255, 0.62);
   border-radius: 8px;
 }
 
@@ -680,12 +632,22 @@ pre {
   border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: 6px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.12s ease, background 0.12s ease;
 }
 
 .subject-card:hover .subject-edit,
 .subject-card:focus-within .subject-edit {
   opacity: 1;
+  pointer-events: auto;
+}
+
+/* Touch screens have no hover: keep the edit affordance visible. */
+@media (hover: none) {
+  .subject-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .subject-edit:hover {
@@ -813,11 +775,6 @@ pre {
   border-radius: 6px;
 }
 
-.note-file {
-  flex: none;
-  color: var(--muted);
-}
-
 .note-row-main {
   display: flex;
   flex-direction: column;
@@ -911,7 +868,7 @@ pre {
   height: 46px;
   border-radius: 10px;
   background: var(--band, #e5e4e1);
-  color: #fff;
+  color: var(--ink, #313f99);
 }
 
 .page-head-text {
@@ -1265,25 +1222,6 @@ pre {
   color: var(--muted);
 }
 
-.meta-select {
-  max-width: 170px;
-  padding: 2px 2px;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.meta-select:hover,
-.meta-select:focus {
-  background: var(--hover);
-  color: var(--text);
-  outline: none;
-}
-
 .meta-tags {
   width: 110px;
   padding: 2px 5px;
@@ -1519,6 +1457,12 @@ pre {
 .code-lang-option:hover,
 .code-lang-option.is-active {
   background: var(--hover);
+}
+
+/* Flip the list above the trigger when there is no room below it. */
+.code-lang.is-above .code-lang-list {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 /* The Lucide icon picker -------------------------------------------------- */
@@ -1984,8 +1928,7 @@ pre {
   border-radius: 4px;
 }
 
-.prop-value input,
-.prop-value select {
+.prop-value input {
   width: 100%;
   height: 26px;
   padding: 0 0;
@@ -1998,16 +1941,11 @@ pre {
   outline: none;
 }
 
-.prop-value select {
-  cursor: pointer;
-}
-
 .prop-value input::placeholder {
   color: var(--faint);
 }
 
-.prop-value input:focus,
-.prop-value select:focus {
+.prop-value input:focus {
   background: var(--panel);
   box-shadow: 0 0 0 2px var(--panel);
 }

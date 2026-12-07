@@ -175,8 +175,9 @@ const canEdit = import.meta.env.DEV;
   const tags = article?.querySelector<HTMLInputElement>('[data-tags]');
   const fields = article ? Array.from(article.querySelectorAll<HTMLElement>('[data-edit-field]')) : [];
   let loaded = false;
+  let loading = false;
 
-  const setEditing = async (editing: boolean) => {
+  const applyEditing = (editing: boolean) => {
     if (!article || !button) return;
 
     article.dataset.editable = String(editing);
@@ -185,17 +186,44 @@ const canEdit = import.meta.env.DEV;
     if (label) label.textContent = editing ? 'Done' : 'Edit';
     button.setAttribute('aria-pressed', String(editing));
     button.title = editing ? 'Finish editing' : 'Edit this note';
+  };
 
-    if (editing && !loaded) {
-      loaded = true;
-      await import('../../scripts/note-editor');
-    }
+  const setEditing = async (editing: boolean) => {
+    if (!article || !button || loading) return;
 
-    if (editing) {
-      article.querySelector<HTMLElement>('[data-title]')?.focus();
-    } else {
+    if (!editing) {
+      applyEditing(false);
       window.dispatchEvent(new Event('note:flush'));
+      return;
     }
+
+    // Load the editor before handing the fields over, so a slow chunk or a
+    // failed import can never leave editable text without a save path.
+    if (!loaded) {
+      loading = true;
+      button.disabled = true;
+
+      try {
+        const { initNoteEditor } = await import('../../scripts/note-editor');
+        initNoteEditor(article);
+        loaded = true;
+      } catch {
+        const status = article.querySelector<HTMLElement>('[data-status]');
+        if (status) {
+          status.textContent = 'Could not open the editor.';
+          status.className = 'save-state is-error';
+        }
+        button.disabled = false;
+        loading = false;
+        return;
+      }
+
+      button.disabled = false;
+      loading = false;
+    }
+
+    applyEditing(true);
+    article.querySelector<HTMLElement>('[data-title]')?.focus();
   };
 
   button?.addEventListener('click', () => {

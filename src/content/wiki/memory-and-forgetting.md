@@ -10,5 +10,9 @@ order: 100
 
 Short-term memory holds about **seven** items.
 
+```
+print ("Hello World")
+```
+
 -   encoding
 -   retrieval

@@ -1,5 +1,5 @@
 ---
-import { BookOpen, Plus, Search } from '@lucide/astro';
+import { BookOpen, Search } from '@lucide/astro';
 import Icon from './Icon.astro';
 import { colorStyle } from '../lib/palette';
 import type { Subpage } from '../lib/subpages';
@@ -39,9 +39,6 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
   <nav class="nav" aria-label="Library" data-nav>
     <div class="nav-label-row">
       <span class="nav-label">Library</span>
-      <a class="icon-btn" href="/subjects/new" aria-label="Add a subject" title="Add a subject">
-        <Plus size={14} stroke-width={2.2} aria-hidden="true" />
-      </a>
     </div>
 
     <ul class="subject-list">
@@ -93,7 +90,7 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
                 ))}
 
                 {subject.notes
-                  .filter((note) => !note.page)
+                  .filter((note) => !note.page || !subject.subpages.some((page) => page.id === note.page))
                   .map((note) => (
                     <li>
                       <a
@@ -163,9 +160,6 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
     <p class="nav-empty" data-results-empty hidden>No notes match that search.</p>
   </div>
 
-  <div class="sidebar-foot">
-    <a href="/subjects/new">New subject</a>
-  </div>
 </aside>
 
 <script>
