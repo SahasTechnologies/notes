@@ -1,22 +1,52 @@
+import hljs from 'highlight.js/lib/common';
 import {
+  ChevronRight,
   Code,
   createElement,
   Heading1,
   Heading2,
   Heading3,
+  Image,
+  Lightbulb,
   List,
+  ListChecks,
   ListOrdered,
   Minus,
+  Table,
   TextQuote,
   Type,
   type IconNode,
 } from 'lucide';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
+// VS Code Light+ colours, the same palette the server's Shiki blocks use. The
+// theme is injected as a string so it never lands in the production CSS.
+import hljsTheme from 'highlight.js/styles/vs.css?raw';
 
 const article = document.querySelector<HTMLElement>('[data-note][data-editable="true"]');
 
 if (article) {
+  // highlight.js ships a Visual Studio palette rather than VS Code's Light+,
+  // so the tokens that differ are corrected to the Shiki theme used for the
+  // server-rendered blocks.
+  const LIGHT_PLUS_OVERRIDES = `
+    .hljs-number { color: #098658 }
+    .hljs-literal, .hljs-variable.language_ { color: #0000ff }
+    .hljs-title.function_ { color: #795e26 }
+    .hljs-title.class_, .hljs-title.class_.inherited__ { color: #267f99 }
+    .hljs-type, .hljs-built_in { color: #267f99 }
+    .hljs-variable { color: #001080 }
+    .hljs-variable.constant_ { color: #0070c1 }
+    .hljs-name, .hljs-tag { color: #800000 }
+    .hljs-attr { color: #e50000 }
+    .hljs-meta { color: #267f99 }
+    .hljs-property { color: #001080 }
+  `;
+
+  const theme = document.createElement('style');
+  theme.textContent = `${hljsTheme}\n${LIGHT_PLUS_OVERRIDES}`;
+  document.head.appendChild(theme);
+
   const titleEl = article.querySelector<HTMLElement>('[data-title]');
   const descEl = article.querySelector<HTMLElement>('[data-description]');
   const bodyEl = article.querySelector<HTMLElement>('[data-body]');
@@ -40,6 +70,15 @@ if (article) {
     });
     turndown.use(gfm);
     turndown.remove(['script', 'style']);
+
+    // A toggle is a <details> element in Markdown too, so keep the HTML whole.
+    turndown.keep(['details']);
+
+    // Callouts have no Markdown syntax; the styled div is the content.
+    turndown.addRule('callout', {
+      filter: (node) => node.nodeName === 'DIV' && node.classList.contains('callout'),
+      replacement: (_content, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,
+    });
 
     // Turndown reads <pre> as textContent, which drops every line break: the
     // Enter key writes <br>/<div>, and the server-rendered blocks use Shiki's
@@ -71,6 +110,21 @@ if (article) {
         const language = (pre.getAttribute('data-language') || '').replace(/^plaintext$/i, '');
         return `\n\n\`\`\`${language}\n${text}\n\`\`\`\n\n`;
       },
+    });
+    // A to-do with no text cannot round-trip: GFM renders a lone "- [ ]" as
+    // literal text, so the empty placeholder is left out of the saved file.
+    turndown.addRule('emptyTask', {
+      filter: (node) =>
+        node.nodeName === 'LI' &&
+        Boolean(node.querySelector('input[type="checkbox"]')) &&
+        !(node.textContent ?? '').trim(),
+      replacement: () => '',
+    });
+    // A <br> inside a table cell would start a new line and break the GFM
+    // table, so an empty cell stays on its row as a single space.
+    turndown.addRule('tableBreak', {
+      filter: (node) => node.nodeName === 'BR' && Boolean(node.parentElement?.closest('th, td')),
+      replacement: () => ' ',
     });
     turndown.addRule('boldTag', { filter: ['b'], replacement: (content) => `**${content}**` });
     turndown.addRule('italicTag', { filter: ['i'], replacement: (content) => `_${content}_` });
@@ -192,11 +246,16 @@ if (article) {
       let element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
 
       while (element && element !== bodyEl) {
-        if (/^(P|H1|H2|H3|H4|H5|H6|LI|BLOCKQUOTE|PRE|DIV)$/.test(element.tagName)) return element;
+        if (/^(P|H1|H2|H3|H4|H5|H6|LI|SUMMARY|BLOCKQUOTE|PRE|DIV)$/.test(element.tagName)) return element;
         element = element.parentElement;
       }
 
       return null;
+    };
+
+    const within = (node: Node | null, selector: string) => {
+      const element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
+      return Boolean(element?.closest(selector));
     };
 
     const topLevel = (element: HTMLElement | null): HTMLElement | null => {
@@ -222,32 +281,255 @@ if (article) {
       return paragraph;
     };
 
+    /* -- code blocks: language and VS Code colours ------------------------ */
+
+    const LANGUAGES: { id: string; label: string }[] = [
+      { id: 'text', label: 'Plain text' },
+      { id: 'js', label: 'JavaScript' },
+      { id: 'ts', label: 'TypeScript' },
+      { id: 'jsx', label: 'JSX' },
+      { id: 'tsx', label: 'TSX' },
+      { id: 'python', label: 'Python' },
+      { id: 'html', label: 'HTML' },
+      { id: 'css', label: 'CSS' },
+      { id: 'json', label: 'JSON' },
+      { id: 'bash', label: 'Bash' },
+      { id: 'sql', label: 'SQL' },
+      { id: 'java', label: 'Java' },
+      { id: 'c', label: 'C' },
+      { id: 'cpp', label: 'C++' },
+      { id: 'csharp', label: 'C#' },
+      { id: 'go', label: 'Go' },
+      { id: 'rust', label: 'Rust' },
+      { id: 'ruby', label: 'Ruby' },
+      { id: 'php', label: 'PHP' },
+      { id: 'md', label: 'Markdown' },
+      { id: 'yaml', label: 'YAML' },
+      { id: 'xml', label: 'XML' },
+      { id: 'diff', label: 'Diff' },
+      { id: 'ini', label: 'TOML / INI' },
+    ];
+
+    // Fence aliases that are common in hand-written notes but not in our picker.
+    const LANGUAGE_ALIASES: Record<string, string> = {
+      javascript: 'js',
+      typescript: 'ts',
+      py: 'python',
+      shell: 'bash',
+      sh: 'bash',
+      console: 'bash',
+      cs: 'csharp',
+      'c#': 'csharp',
+      'c++': 'cpp',
+      markdown: 'md',
+      yml: 'yaml',
+      plaintext: 'text',
+      plain: 'text',
+      txt: 'text',
+    };
+
+    const languageOf = (pre: HTMLElement) => {
+      const code = pre.querySelector('code');
+      const fromClass = code?.className.match(/language-([\w+#.-]+)/i)?.[1] ?? '';
+      const raw = (pre.dataset.language || fromClass).trim().toLowerCase();
+      const id = LANGUAGE_ALIASES[raw] ?? raw;
+      return LANGUAGES.some((entry) => entry.id === id) ? id : 'text';
+    };
+
+    const plainCode = (pre: HTMLElement) => {
+      const code = pre.querySelector('code');
+      if (!code) return;
+      code.textContent = codeBlockText(pre).replace(/\n+$/, '');
+      code.className = '';
+    };
+
+    const highlightCode = (pre: HTMLElement) => {
+      const code = pre.querySelector('code');
+      if (!code) return;
+
+      const language = languageOf(pre);
+      // Plain text keeps whatever line breaks the contenteditable wrote.
+      if (language === 'text' || !hljs.getLanguage(language)) return;
+
+      const source = codeBlockText(pre).replace(/\n+$/, '');
+      if (!source.trim()) return;
+
+      const html = hljs.highlight(source, { language, ignoreIllegals: true }).value;
+      if (code.innerHTML === html) return;
+
+      code.innerHTML = html;
+      code.className = `hljs language-${language}`;
+      pre.dataset.language = language;
+    };
+
+    const chip = document.createElement('div');
+    chip.className = 'code-lang';
+    chip.hidden = true;
+
+    const langSelect = document.createElement('select');
+    langSelect.setAttribute('aria-label', 'Code language');
+    for (const language of LANGUAGES) {
+      const option = document.createElement('option');
+      option.value = language.id;
+      option.textContent = language.label;
+      langSelect.appendChild(option);
+    }
+    chip.appendChild(langSelect);
+    document.body.appendChild(chip);
+
+    let chipPre: HTMLElement | null = null;
+    let chipLocked = false;
+
+    const preAtCaret = (): HTMLElement | null => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) return null;
+
+      const node = selection.getRangeAt(0).startContainer;
+      const element = node instanceof HTMLElement ? node : (node.parentElement ?? null);
+      const pre = element?.closest('pre') ?? null;
+      return pre && bodyEl.contains(pre) ? pre : null;
+    };
+
+    const placeChip = (pre: HTMLElement) => {
+      const rect = pre.getBoundingClientRect();
+      chip.style.top = `${Math.max(8, Math.min(rect.top + 6, window.innerHeight - 36))}px`;
+      chip.style.left = `${Math.max(8, rect.right - chip.offsetWidth - 8)}px`;
+    };
+
+    const updateChip = () => {
+      if (chipLocked) return;
+
+      const pre = preAtCaret();
+      if (!pre) {
+        chip.hidden = true;
+        chipPre = null;
+        return;
+      }
+
+      chipPre = pre;
+      langSelect.value = languageOf(pre);
+      chip.hidden = false;
+      placeChip(pre);
+    };
+
+    chip.addEventListener('mousedown', () => {
+      chipLocked = true;
+    });
+
+    langSelect.addEventListener('change', () => {
+      const pre = chipPre;
+      if (!pre) return;
+
+      const language = langSelect.value;
+      if (language === 'text') {
+        delete pre.dataset.language;
+        plainCode(pre);
+      } else {
+        pre.dataset.language = language;
+        highlightCode(pre);
+      }
+
+      chipLocked = false;
+      langSelect.blur();
+      schedule();
+    });
+
+    langSelect.addEventListener('blur', () => {
+      chipLocked = false;
+      window.setTimeout(updateChip, 0);
+    });
+
+    // Recolour when the caret leaves a block, never mid-keystroke: rewriting
+    // the block while the caret sits in it would break undo and the selection.
+    bodyEl.addEventListener('focusout', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const pre = target?.closest('pre') ?? null;
+      if (!pre || !bodyEl.contains(pre)) return;
+
+      const next = event.relatedTarget as Node | null;
+      if (next && pre.contains(next)) return;
+      highlightCode(pre);
+    });
+
+    document.addEventListener('selectionchange', updateChip);
+    window.addEventListener('scroll', updateChip, { passive: true, capture: true });
+    window.addEventListener('resize', updateChip);
+
+    bodyEl.querySelectorAll<HTMLElement>('pre').forEach(highlightCode);
+
+    // The rendered page marks task checkboxes disabled since it is read-only;
+    // in the editor they are live controls that write [x] back to the file.
+    bodyEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {
+      checkbox.disabled = false;
+    });
+
+    // The serialized HTML turndown reads only carries attributes, so mirror a
+    // clicked checkbox onto the checked attribute before the next save.
+    bodyEl.addEventListener('change', (event) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement && target.type === 'checkbox' && bodyEl.contains(target)) {
+        target.toggleAttribute('checked', target.checked);
+        schedule();
+      }
+    });
+
     /* -- the slash menu --------------------------------------------------- */
 
-    type BlockId = 'text' | 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'quote' | 'code' | 'divider';
+    type BlockId =
+      | 'text'
+      | 'h1'
+      | 'h2'
+      | 'h3'
+      | 'todo'
+      | 'ul'
+      | 'ol'
+      | 'toggle'
+      | 'quote'
+      | 'callout'
+      | 'divider'
+      | 'table'
+      | 'code'
+      | 'image';
 
     const ALIASES: Record<BlockId, string> = {
       text: 'paragraph',
       h1: 'h1 title',
       h2: 'h2 subtitle',
       h3: 'h3 subtitle',
+      todo: 'todo to-do task checkbox check',
       ul: 'ul bullet list',
       ol: 'ol numbered list',
+      toggle: 'collapse details dropdown',
       quote: 'blockquote citation',
-      code: 'snippet pre mono',
+      callout: 'note tip warning info',
       divider: 'hr rule separator',
+      table: 'grid rows columns cells',
+      code: 'snippet pre mono',
+      image: 'picture photo media',
     };
 
-    const BLOCKS: { id: BlockId; title: string; hint: string; icon: IconNode }[] = [
-      { id: 'text', title: 'Text', hint: 'Just start writing with plain text.', icon: Type },
-      { id: 'h1', title: 'Heading 1', hint: 'Big section heading.', icon: Heading1 },
-      { id: 'h2', title: 'Heading 2', hint: 'Medium section heading.', icon: Heading2 },
-      { id: 'h3', title: 'Heading 3', hint: 'Small section heading.', icon: Heading3 },
-      { id: 'ul', title: 'Bulleted list', hint: 'Create a simple bulleted list.', icon: List },
-      { id: 'ol', title: 'Numbered list', hint: 'Create a list with numbering.', icon: ListOrdered },
-      { id: 'quote', title: 'Quote', hint: 'Capture a quote.', icon: TextQuote },
-      { id: 'code', title: 'Code', hint: 'Capture a code snippet.', icon: Code },
-      { id: 'divider', title: 'Divider', hint: 'Visually divide blocks.', icon: Minus },
+    type BlockGroup = 'basic' | 'media';
+
+    const BLOCKS: { id: BlockId; title: string; hint: string; icon: IconNode; group: BlockGroup }[] = [
+      { id: 'text', title: 'Text', hint: 'Just start writing with plain text.', icon: Type, group: 'basic' },
+      { id: 'h1', title: 'Heading 1', hint: 'Big section heading.', icon: Heading1, group: 'basic' },
+      { id: 'h2', title: 'Heading 2', hint: 'Medium section heading.', icon: Heading2, group: 'basic' },
+      { id: 'h3', title: 'Heading 3', hint: 'Small section heading.', icon: Heading3, group: 'basic' },
+      { id: 'todo', title: 'To-do list', hint: 'Track tasks with a checkbox.', icon: ListChecks, group: 'basic' },
+      { id: 'ul', title: 'Bulleted list', hint: 'Create a simple bulleted list.', icon: List, group: 'basic' },
+      { id: 'ol', title: 'Numbered list', hint: 'Create a list with numbering.', icon: ListOrdered, group: 'basic' },
+      { id: 'toggle', title: 'Toggle list', hint: 'Hide content under a heading.', icon: ChevronRight, group: 'basic' },
+      { id: 'quote', title: 'Quote', hint: 'Capture a quote.', icon: TextQuote, group: 'basic' },
+      { id: 'callout', title: 'Callout', hint: 'Make writing stand out.', icon: Lightbulb, group: 'basic' },
+      { id: 'divider', title: 'Divider', hint: 'Visually divide blocks.', icon: Minus, group: 'basic' },
+      { id: 'table', title: 'Table', hint: 'Add a simple table.', icon: Table, group: 'basic' },
+      { id: 'code', title: 'Code', hint: 'Capture a code snippet.', icon: Code, group: 'media' },
+      { id: 'image', title: 'Image', hint: 'Embed an image from a URL.', icon: Image, group: 'media' },
+    ];
+
+    const GROUPS: { id: BlockGroup; label: string }[] = [
+      { id: 'basic', label: 'Basic blocks' },
+      { id: 'media', label: 'Media' },
     ];
 
     const menu = document.createElement('div');
@@ -261,53 +543,65 @@ if (article) {
     bodyEl.setAttribute('aria-expanded', 'false');
     bodyEl.setAttribute('aria-haspopup', 'listbox');
 
-    const menuLabel = document.createElement('p');
-    menuLabel.className = 'slash-group';
-    menuLabel.textContent = 'Basic blocks';
-
-    const menuList = document.createElement('div');
-    menuList.className = 'slash-items';
-
     const menuEmpty = document.createElement('p');
     menuEmpty.className = 'slash-empty';
     menuEmpty.textContent = 'No blocks match';
     menuEmpty.hidden = true;
 
-    for (const block of BLOCKS) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'slash-item';
-      item.dataset.block = block.id;
-      item.id = `slash-block-${block.id}`;
-      item.dataset.keywords = `${block.title} ${ALIASES[block.id]}`.toLowerCase();
-      item.setAttribute('role', 'option');
-      item.setAttribute('aria-selected', 'false');
+    const menuSections = document.createElement('div');
+    menuSections.className = 'slash-sections';
 
-      const iconWrap = document.createElement('span');
-      iconWrap.className = 'slash-icon';
-      const icon = createElement(block.icon);
-      icon.setAttribute('width', '16');
-      icon.setAttribute('height', '16');
-      icon.setAttribute('stroke-width', '1.8');
-      iconWrap.appendChild(icon);
+    for (const group of GROUPS) {
+      const section = document.createElement('div');
+      section.className = 'slash-section';
+      section.dataset.group = group.id;
 
-      const textWrap = document.createElement('span');
-      textWrap.className = 'slash-text';
+      const label = document.createElement('p');
+      label.className = 'slash-group';
+      label.textContent = group.label;
 
-      const title = document.createElement('span');
-      title.className = 'slash-title';
-      title.textContent = block.title;
+      const list = document.createElement('div');
+      list.className = 'slash-items';
 
-      const hint = document.createElement('span');
-      hint.className = 'slash-hint';
-      hint.textContent = block.hint;
+      for (const block of BLOCKS.filter((entry) => entry.group === group.id)) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'slash-item';
+        item.dataset.block = block.id;
+        item.id = `slash-block-${block.id}`;
+        item.dataset.keywords = `${block.title} ${ALIASES[block.id]}`.toLowerCase();
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', 'false');
 
-      textWrap.append(title, hint);
-      item.append(iconWrap, textWrap);
-      menuList.appendChild(item);
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'slash-icon';
+        const icon = createElement(block.icon);
+        icon.setAttribute('width', '16');
+        icon.setAttribute('height', '16');
+        icon.setAttribute('stroke-width', '1.8');
+        iconWrap.appendChild(icon);
+
+        const textWrap = document.createElement('span');
+        textWrap.className = 'slash-text';
+
+        const title = document.createElement('span');
+        title.className = 'slash-title';
+        title.textContent = block.title;
+
+        const hint = document.createElement('span');
+        hint.className = 'slash-hint';
+        hint.textContent = block.hint;
+
+        textWrap.append(title, hint);
+        item.append(iconWrap, textWrap);
+        list.appendChild(item);
+      }
+
+      section.append(label, list);
+      menuSections.appendChild(section);
     }
 
-    menu.append(menuLabel, menuList, menuEmpty);
+    menu.append(menuSections, menuEmpty);
     document.body.appendChild(menu);
 
     let slashOpen = false;
@@ -315,7 +609,7 @@ if (article) {
     let slashAnchor: { node: Node; offset: number } | null = null;
     let slashIndex = 0;
 
-    const items = () => Array.from(menuList.querySelectorAll<HTMLButtonElement>('.slash-item'));
+    const items = () => Array.from(menu.querySelectorAll<HTMLButtonElement>('.slash-item'));
     const visibleItems = () => items().filter((item) => !item.hidden);
 
     const paintActive = () => {
@@ -355,6 +649,11 @@ if (article) {
         item.hidden = !match;
         if (match) shown += 1;
       }
+
+      // Drop a group heading when every block in it is filtered out.
+      menu.querySelectorAll<HTMLElement>('.slash-section').forEach((section) => {
+        section.hidden = !Array.from(section.querySelectorAll<HTMLElement>('.slash-item')).some((item) => !item.hidden);
+      });
 
       slashIndex = 0;
       paintActive();
@@ -539,6 +838,17 @@ if (article) {
           nodes.push(heading);
           break;
         }
+        case 'todo': {
+          const list = document.createElement('ul');
+          const item = document.createElement('li');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          item.append(checkbox, document.createTextNode(' '));
+          list.appendChild(item);
+          caretTarget = item;
+          nodes.push(list);
+          break;
+        }
         case 'ul':
         case 'ol': {
           const list = document.createElement(id);
@@ -546,6 +856,17 @@ if (article) {
           list.appendChild(item);
           caretTarget = item;
           nodes.push(list);
+          break;
+        }
+        case 'toggle': {
+          const details = document.createElement('details');
+          details.open = true;
+          const summary = document.createElement('summary');
+          summary.textContent = 'Toggle';
+          const paragraph = emptyParagraph();
+          details.append(summary, paragraph);
+          caretTarget = summary;
+          nodes.push(details);
           break;
         }
         case 'quote': {
@@ -556,6 +877,41 @@ if (article) {
           nodes.push(quote);
           break;
         }
+        case 'callout': {
+          const callout = document.createElement('div');
+          callout.className = 'callout';
+          callout.dataset.icon = '💡';
+          const paragraph = emptyParagraph();
+          callout.appendChild(paragraph);
+          caretTarget = paragraph;
+          nodes.push(callout);
+          break;
+        }
+        case 'table': {
+          const table = document.createElement('table');
+          const head = document.createElement('thead');
+          const headRow = document.createElement('tr');
+          for (const label of ['Column 1', 'Column 2']) {
+            const cell = document.createElement('th');
+            cell.textContent = label;
+            headRow.appendChild(cell);
+          }
+          head.appendChild(headRow);
+
+          const body = document.createElement('tbody');
+          const bodyRow = document.createElement('tr');
+          for (let cell = 0; cell < 2; cell += 1) {
+            const td = document.createElement('td');
+            td.appendChild(document.createElement('br'));
+            bodyRow.appendChild(td);
+          }
+          body.appendChild(bodyRow);
+
+          table.append(head, body);
+          caretTarget = headRow.firstElementChild as HTMLElement;
+          nodes.push(table);
+          break;
+        }
         case 'code': {
           const pre = document.createElement('pre');
           const code = document.createElement('code');
@@ -564,6 +920,23 @@ if (article) {
           caretTarget = code;
           caretAtStart = true;
           nodes.push(pre);
+          break;
+        }
+        case 'image': {
+          const url = window.prompt('Image URL');
+          const after = emptyParagraph();
+
+          if (url?.trim()) {
+            const paragraph = document.createElement('p');
+            const img = document.createElement('img');
+            img.src = url.trim();
+            img.alt = 'Image';
+            paragraph.appendChild(img);
+            nodes.push(paragraph);
+          }
+
+          nodes.push(after);
+          caretTarget = after;
           break;
         }
         case 'divider': {
@@ -673,7 +1046,7 @@ if (article) {
 
       if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         const caret = caretRange();
-        if (caret && !blockOf(caret.startContainer)?.closest('pre')) {
+        if (caret && !within(caret.startContainer, 'pre, table')) {
           closeSlash();
           slashAnchor = { node: caret.startContainer, offset: caret.startOffset };
           slashPending = true;

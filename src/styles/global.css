@@ -1153,10 +1153,54 @@ pre {
   white-space: nowrap;
 }
 
+.slash-section[hidden] {
+  display: none;
+}
+
+.slash-section + .slash-section {
+  margin-top: 4px;
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+
 .slash-empty {
   margin: 10px 8px;
   font-size: 12.5px;
   color: var(--muted);
+}
+
+/* The code language chip -------------------------------------------------- */
+
+.code-lang {
+  position: fixed;
+  z-index: 55;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(15, 15, 15, 0.08);
+}
+
+.code-lang[hidden] {
+  display: none;
+}
+
+.code-lang select {
+  display: block;
+  max-width: 160px;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.code-lang select:focus {
+  outline: none;
 }
 
 .foot-hint {
@@ -1254,6 +1298,93 @@ pre {
   border-radius: 0;
 }
 
+/* The highlight.js theme ships its own padding and background; the editor's
+   pre already provides both. */
+.prose pre code.hljs {
+  padding: 0;
+  background: none;
+}
+
+.prose li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+
+.prose li > input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0 8px 0 -1.32em;
+  vertical-align: -2px;
+  accent-color: #5b57d9;
+  cursor: pointer;
+}
+
+.prose details > summary {
+  position: relative;
+  padding-left: 22px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.prose details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.prose details > summary::before {
+  position: absolute;
+  top: 0.62em;
+  left: 3px;
+  width: 0;
+  height: 0;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  border-left: 6px solid var(--muted);
+  content: '';
+  transition: transform 0.12s ease;
+}
+
+.prose details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.prose details > :not(summary) {
+  margin-left: 22px;
+}
+
+.prose details > * + * {
+  margin-top: 8px;
+}
+
+.prose .callout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
+  padding: 14px 16px;
+  background: #f7f6f3;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.prose .callout::before {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 16px;
+  line-height: 1.7;
+  content: attr(data-icon);
+}
+
+.prose .callout > * {
+  grid-column: 2;
+}
+
+.prose .callout > :first-child {
+  margin-top: 0;
+}
+
+.prose .callout > * + * {
+  margin-top: 6px;
+}
+
 .prose blockquote {
   margin-left: 0;
   padding-left: 14px;
@@ -1291,6 +1422,8 @@ pre {
 }
 
 .prose img {
+  max-width: 100%;
+  height: auto;
   border-radius: 4px;
 }
 

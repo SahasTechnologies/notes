@@ -7,9 +7,9 @@ import wikiEditor from './src/integrations/wiki-editor.mjs';
 export default defineConfig({
   integrations: [wikiEditor()],
   markdown: {
-    // The wiki is light-only; keep code blocks in the same palette.
+    // VS Code Light+, the same palette the editor uses for live highlighting.
     shikiConfig: {
-      theme: 'github-light',
+      theme: 'light-plus',
     },
   },
 });
