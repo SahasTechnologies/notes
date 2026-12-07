@@ -1,8 +1,9 @@
 # HSC Wiki
 
 A light, Notion-style wiki built with [Astro](https://astro.build). The home screen is a grid of
-coloured subject cards; every note has an **Edit** button that opens a Notion-like editor with a live
-Markdown preview, and saving writes the file straight back to the repo.
+coloured subject cards, and every note is edited in place: click the title, the summary, the tags or
+the page body and type. Changes are converted back to Markdown and written straight to the repo as
+you go, so there is no separate editor screen.
 
 ```bash
 bun install
@@ -26,6 +27,10 @@ Subjects live in `src/content/subjects.json`:
 - **In the browser:** **New page** → choose a subject → write → **Save page**
   (`Ctrl`/`Cmd` + `S`). The file lands in `src/content/wiki/<slug>.md` and the note appears under
   its subject immediately.
+- **Editing:** open any note and click into it. The title, summary, tags, subject and prose are all
+  editable in place; the small toolbar above the page adds headings, bold, italic, inline code,
+  lists and quotes. Saves happen about a second after you stop typing (or on blur, or `Ctrl`/`Cmd` +
+  `S`), and the page updates its own reading time and date.
 - **By hand:** add a Markdown file to `src/content/wiki/`. The file name is the URL:
   `calculus.md` becomes `/wiki/calculus`.
 
@@ -62,8 +67,9 @@ Write here.
 - `POST /api/wiki/save` — writes a note's Markdown and frontmatter, keeping its existing `order`.
 - `POST /api/wiki/subject` — appends a subject to `subjects.json`.
 
-They exist only under `astro dev`, so a static deploy is read-only: the editor then offers
-**Download .md** and tells you where to put the file.
+They exist only under `astro dev`. The note page checks `import.meta.env.DEV`: in development the
+content is editable and autosaves, and in a static build the same page renders read-only (the editor
+script is not even included in the bundle).
 
 ## Project structure
 
@@ -80,13 +86,14 @@ src/
   pages/index.astro             subject grid + recent notes
   pages/subjects/[slug].astro   one subject
   pages/subjects/new.astro      add a subject
-  pages/wiki/[...slug].astro    a note
+  pages/wiki/[...slug].astro    a note, and its in-place editor
   pages/new.astro               new note
-  pages/edit/[...slug].astro    edit note
+  scripts/note-editor.ts        inline editing, Markdown round-trip, autosave
   styles/global.css             the theme
 ```
 
 ## Deploying
 
 `bun run build` produces a static site in `dist/` — put it on any static host. Notes are read-only in
-that build, so add them locally (or with the dev editor) and deploy again.
+that build, so add them locally (with the dev editor) and deploy again. The live copy is on
+Cloudflare Pages at <https://hsc.shimpi.dev>.

@@ -1,6 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { colorFor } from '../../lib/palette';
 import { getSubjects } from '../../lib/subjects';
 import { formatDate, readingTime } from '../../lib/wiki';
 
@@ -18,6 +19,10 @@ const subjects = await getSubjects();
 const subject = subjects.find((item) => item.id === entry.data.subject);
 const { Content } = await render(entry);
 const updated = entry.data.updated;
+
+// Writing happens against the dev server, which owns the files. A static build
+// is a read-only copy of the same pages.
+const canEdit = import.meta.env.DEV;
 ---
 
 <BaseLayout
@@ -26,7 +31,12 @@ const updated = entry.data.updated;
   current={entry.id}
   section={entry.data.subject}
 >
-  <article class="note">
+  <article
+    class="note"
+    data-note
+    data-slug={entry.id}
+    data-editable={canEdit ? 'true' : undefined}
+  >
     <nav class="breadcrumb" aria-label="Breadcrumb">
       {
         subject ? (
@@ -44,36 +54,119 @@ const updated = entry.data.updated;
           </>
         )
       }
-      <span class="breadcrumb-current">{entry.data.title}</span>
+      <span class="breadcrumb-current" data-breadcrumb-title>{entry.data.title}</span>
     </nav>
 
     <header class="note-head">
-      <h1 class="note-title">{entry.data.title}</h1>
-      {entry.data.description && <p class="note-desc">{entry.data.description}</p>}
+      <h1
+        class="note-title"
+        data-title
+        contenteditable={canEdit ? 'true' : undefined}
+        data-placeholder="Untitled"
+        spellcheck="true">{entry.data.title}</h1>
+
+      <p
+        class:list={['note-desc', { 'note-desc--editable': canEdit }]}
+        data-description
+        contenteditable={canEdit ? 'true' : undefined}
+        data-placeholder="Add a summary">{entry.data.description}</p>
 
       <div class="note-meta">
-        {updated && <span>Updated {formatDate(updated)}</span>}
-        <span>{readingTime(entry.body ?? '')}</span>
-        {entry.data.tags.map((tag) => <span class="tag">{tag}</span>)}
-        <a class="btn btn--ghost btn--sm note-edit" href={`/edit/${entry.id}`}>
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z" />
-            <path d="m13.5 6.5 4 4" />
-          </svg>
-          Edit
-        </a>
+        <span data-updated>{updated ? `Updated ${formatDate(updated)}` : ''}</span>
+        <span data-reading>{readingTime(entry.body ?? '')}</span>
+
+        {
+          canEdit ? (
+            <span class="meta-subject">
+              <span
+                class="subject-dot"
+                data-subject-dot
+                style={`--band:${colorFor(subject?.color).band}`}
+                aria-hidden="true"
+              />
+              <select class="meta-select" data-subject aria-label="Subject">
+                <option value="" data-band="" selected={!entry.data.subject}>No subject</option>
+                {subjects.map((item) => (
+                  <option value={item.id} data-band={colorFor(item.color).band} selected={item.id === entry.data.subject}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          ) : (
+            subject && (
+              <span class="meta-subject">
+                <span class="subject-dot" style={subject.style} aria-hidden="true" />
+                {subject.name}
+              </span>
+            )
+          )
+        }
+
+        {
+          canEdit ? (
+            <input
+              class="meta-tags"
+              data-tags
+              type="text"
+              value={entry.data.tags.join(', ')}
+              placeholder="Add tags"
+              aria-label="Tags"
+            />
+          ) : (
+            entry.data.tags.map((tag) => <span class="tag">{tag}</span>)
+          )
+        }
+
+        <span class="save-state" data-status role="status" aria-live="polite"></span>
+
+        {
+          canEdit && (
+            <button class="btn btn--ghost btn--sm note-edit" type="button" data-focus-title>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z" />
+                <path d="m13.5 6.5 4 4" />
+              </svg>
+              Edit
+            </button>
+          )
+        }
       </div>
     </header>
 
-    <div class="prose">
-      <Content />
-    </div>
+    {
+      canEdit && (
+        <div class="format-bar" role="toolbar" aria-label="Formatting" data-format-bar>
+          <button type="button" data-command="h2" title="Heading" aria-label="Heading">H2</button>
+          <button type="button" data-command="h3" title="Subheading" aria-label="Subheading">H3</button>
+          <span class="format-sep" aria-hidden="true"></span>
+          <button type="button" data-command="bold" title="Bold" aria-label="Bold"><strong>B</strong></button>
+          <button type="button" data-command="italic" title="Italic" aria-label="Italic"><em>I</em></button>
+          <button type="button" data-command="code" title="Inline code" aria-label="Inline code">&lt;/&gt;</button>
+          <span class="format-sep" aria-hidden="true"></span>
+          <button type="button" data-command="ul" title="Bulleted list" aria-label="Bulleted list">• List</button>
+          <button type="button" data-command="quote" title="Quote" aria-label="Quote">❝</button>
+        </div>
+      )
+    }
+
+    <div
+      class="prose"
+      data-body
+      contenteditable={canEdit ? 'true' : undefined}
+      spellcheck="true"><Content /></div>
 
     <footer class="note-foot">
       <a class="btn btn--ghost btn--sm" href={subject ? `/subjects/${subject.id}` : '/'}>
         ← {subject ? subject.name : 'All subjects'}
       </a>
-      <a class="btn btn--ghost btn--sm" href={`/edit/${entry.id}`}>Edit this page</a>
+      {canEdit ? <span class="foot-hint">Changes save as you type</span> : <a class="btn btn--ghost btn--sm" href="/new">New page</a>}
     </footer>
   </article>
 </BaseLayout>
+
+<script>
+  if (import.meta.env.DEV) {
+    void import('../../scripts/note-editor');
+  }
+</script>

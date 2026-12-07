@@ -1,8 +1,44 @@
 [
-  { "id": "study-skills", "name": "Study skills", "color": "green", "order": 1 },
-  { "id": "mathematics", "name": "Mathematics", "color": "blue", "order": 2 },
-  { "id": "english", "name": "English", "color": "teal", "order": 3 },
-  { "id": "biology", "name": "Biology", "color": "orange", "order": 4 },
-  { "id": "chemistry", "name": "Chemistry", "color": "red", "order": 5 },
-  { "id": "physics", "name": "Physics", "color": "purple", "order": 6 }
+  {
+    "id": "study-skills",
+    "name": "Study skills",
+    "color": "green",
+    "order": 1
+  },
+  {
+    "id": "mathematics",
+    "name": "Mathematics",
+    "color": "blue",
+    "order": 2
+  },
+  {
+    "id": "english",
+    "name": "English",
+    "color": "teal",
+    "order": 3
+  },
+  {
+    "id": "biology",
+    "name": "Biology",
+    "color": "orange",
+    "order": 4
+  },
+  {
+    "id": "chemistry",
+    "name": "Chemistry",
+    "color": "red",
+    "order": 5
+  },
+  {
+    "id": "physics",
+    "name": "Physics",
+    "color": "purple",
+    "order": 6
+  },
+  {
+    "id": "enterprise-computing",
+    "name": "Enterprise Computing",
+    "color": "red",
+    "order": 7
+  }
 ]

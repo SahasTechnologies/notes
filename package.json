@@ -9,7 +9,11 @@
     "preview": "astro preview"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "astro": "^7.4.14",
-    "marked": "^18.4.0"
+    "marked": "^18.4.0",
+    "turndown": "^7.2.5",
+    "turndown-plugin-gfm": "^1.0.2"
   }
 }

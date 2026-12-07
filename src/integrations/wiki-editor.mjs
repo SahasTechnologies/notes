@@ -259,7 +259,12 @@ export default function wikiEditor() {
                         'utf8',
                       );
 
-                      return sendJson(res, 200, { ok: true, slug, file: `${CONTENT_DIR}/${slug}.md` });
+                      return sendJson(res, 200, {
+                        ok: true,
+                        slug,
+                        updated: todayISO(),
+                        file: `${CONTENT_DIR}/${slug}.md`,
+                      });
                     } catch (error) {
                       const status = typeof error?.status === 'number' ? error.status : 500;
                       return sendJson(res, status, { error: error?.message ?? 'Could not save.' });
