@@ -88,7 +88,11 @@ const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
       </ul>
     ) : (
       <div class="empty-state">
-        <p>No notes in {subpage.name} yet. Start with the first one.</p>
+        <p>
+          {canWrite
+            ? `No notes in ${subpage.name} yet. Start with the first one.`
+            : `No notes in ${subpage.name} yet.`}
+        </p>
         {
           canWrite && (
             <a class="btn btn--primary btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>

@@ -37,7 +37,7 @@ const toSubpage = (entry: StoredPage): Subpage | null => {
 
 // A plain JSON import keeps an empty file as a valid "no pages yet" state,
 // instead of an empty content collection, and Vite reloads it on write.
-const stored = (rawPages as unknown as StoredPage[]) ?? [];
+const stored = Array.isArray(rawPages) ? (rawPages as unknown as StoredPage[]) : [];
 const pages: Subpage[] = stored
   .map(toSubpage)
   .filter((page): page is Subpage => page !== null)

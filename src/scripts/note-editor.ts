@@ -20,8 +20,7 @@ import {
 } from 'lucide';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
-import { iconSvg } from '../lib/icons';
-import { mountIconPickers } from './icon-picker';
+
 // VS Code Light+ colours, the same palette the server's Shiki blocks use. The
 // theme is injected as a string so it never lands in the production CSS.
 import hljsTheme from 'highlight.js/styles/vs.css?raw';
@@ -60,8 +59,29 @@ export function initNoteEditor(article: HTMLElement) {
   const slug = article.dataset.slug ?? '';
 
   if (titleEl && bodyEl && statusEl && slug) {
-    // The note icon picker is deferred until the editor opens.
-    mountIconPickers(article);
+    // The icon map is large, so the picker is only loaded when it is clicked.
+    const notePicker = article.querySelector<HTMLElement>('.note-icon-edit [data-icon-picker]');
+    const pickerTrigger = notePicker?.querySelector<HTMLButtonElement>('[data-icon-trigger]');
+
+    pickerTrigger?.addEventListener(
+      'click',
+      () => {
+        if (!notePicker || notePicker.dataset.iconReady === 'true' || notePicker.dataset.iconLoading === 'true') return;
+        notePicker.dataset.iconLoading = 'true';
+
+        void import('./icon-picker')
+          .then(({ mountIconPickers }) => {
+            mountIconPickers(article);
+            delete notePicker.dataset.iconLoading;
+            pickerTrigger.click();
+          })
+          .catch(() => {
+            delete notePicker.dataset.iconLoading;
+          });
+      },
+      { capture: true },
+    );
+
     const turndown = new TurndownService({
       headingStyle: 'atx',
       hr: '---',
@@ -214,7 +234,14 @@ export function initNoteEditor(article: HTMLElement) {
         // The read-only view is still on screen behind the editor; keep its
         // icon and tag chips in step with what was just written.
         const iconEl = article.querySelector<HTMLElement>('[data-note-icon]');
-        if (iconEl) iconEl.innerHTML = iconSvg(payload.icon, 26, 1.7);
+        const previewSvg = article.querySelector<SVGElement>('[data-icon-preview] svg');
+        if (iconEl && previewSvg) {
+          const clone = previewSvg.cloneNode(true) as SVGElement;
+          clone.setAttribute('width', '26');
+          clone.setAttribute('height', '26');
+          clone.setAttribute('stroke-width', '1.7');
+          iconEl.replaceChildren(clone);
+        }
 
         const tagsList = article.querySelector<HTMLElement>('.note-tags');
         if (tagsList) {

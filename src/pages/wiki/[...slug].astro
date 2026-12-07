@@ -19,8 +19,15 @@ export async function getStaticPaths() {
 
 const { entry } = Astro.props;
 const [subjects, subpages] = await Promise.all([getSubjects(), getSubpages()]);
-const subject = subjects.find((item) => item.id === entry.data.subject);
-const page = subpages.find((item) => item.id === entry.data.page);
+
+// Keep only relations that still exist. A deleted page must not be sent back
+// to the save API, which would reject every autosave for this note.
+const pageEntry = subpages.find((item) => item.id === entry.data.page);
+const pageSubject = pageEntry ? subjects.find((item) => item.id === pageEntry.subject) : undefined;
+const page = pageEntry && pageSubject ? pageEntry : undefined;
+const subject = pageSubject ?? subjects.find((item) => item.id === entry.data.subject);
+const pageId = page?.id ?? '';
+const subjectId = subject?.id ?? '';
 const { Content } = await render(entry);
 const updated = entry.data.updated;
 
@@ -40,8 +47,8 @@ const canEdit = import.meta.env.DEV;
     class="note"
     data-note
     data-slug={entry.id}
-    data-subject={entry.data.subject ?? ''}
-    data-page={entry.data.page ?? ''}
+    data-subject={subjectId}
+    data-page={pageId}
     data-editable="false"
   >
     <nav class="breadcrumb" aria-label="Breadcrumb">

@@ -103,6 +103,14 @@ const { subject } = Astro.props;
 
       setStatus('Created. Opening it…', 'ok');
       const target = `/subjects/${subject}/${result.slug ?? slugify(name)}`;
+
+      // The route is generated from pages.json; give the dev server a moment
+      // to pick up the new entry before opening it.
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const check = await fetch(target, { method: 'GET' });
+        if (check.ok) break;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
       window.location.assign(target);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not create that page.', 'error');
