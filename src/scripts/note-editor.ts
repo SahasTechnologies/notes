@@ -51,9 +51,7 @@ export function initNoteEditor(article: HTMLElement) {
   document.head.appendChild(theme);
 
   const titleEl = article.querySelector<HTMLElement>('[data-title]');
-  const descEl = article.querySelector<HTMLElement>('[data-description]');
   const bodyEl = article.querySelector<HTMLElement>('[data-body]');
-  const tagsEl = article.querySelector<HTMLInputElement>('[data-tags]');
   const noteIconInput = article.querySelector<HTMLInputElement>('input[name="note-icon"]');
   const statusEl = article.querySelector<HTMLElement>('[data-status]');
   const updatedEl = article.querySelector<HTMLElement>('[data-updated]');
@@ -196,11 +194,6 @@ export function initNoteEditor(article: HTMLElement) {
         slug,
         originalSlug: slug,
         overwrite: true,
-        description: (descEl?.textContent ?? '').trim(),
-        tags: (tagsEl?.value ?? '')
-          .split(',')
-          .map((tag) => tag.trim())
-          .filter(Boolean),
         subject: article.dataset.subject ?? '',
         page: article.dataset.page ?? '',
         icon: noteIconInput?.value ?? 'FileText',
@@ -217,6 +210,7 @@ export function initNoteEditor(article: HTMLElement) {
           ok?: boolean;
           error?: string;
           updated?: string;
+          synced?: boolean | null;
         };
 
         if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save.');
@@ -235,7 +229,7 @@ export function initNoteEditor(article: HTMLElement) {
         }
 
         // The read-only view is still on screen behind the editor; keep its
-        // icon and tag chips in step with what was just written.
+        // icon in step with what was just written.
         const iconEl = article.querySelector<HTMLElement>('[data-note-icon]');
         const previewSvg = article.querySelector<SVGElement>('[data-icon-preview] svg');
         if (iconEl && previewSvg) {
@@ -246,19 +240,7 @@ export function initNoteEditor(article: HTMLElement) {
           iconEl.replaceChildren(clone);
         }
 
-        const tagsList = article.querySelector<HTMLElement>('.note-tags');
-        if (tagsList) {
-          tagsList.replaceChildren(
-            ...payload.tags.map((tag) => {
-              const chip = document.createElement('span');
-              chip.className = 'tag';
-              chip.textContent = tag;
-              return chip;
-            }),
-          );
-        }
-
-        setStatus('Saved', 'saved');
+        setStatus(result.synced === false ? 'Saved · Neon offline' : 'Saved', 'saved');
       } catch (error) {
         dirty = true;
         setStatus(error instanceof Error ? `Not saved — ${error.message}` : 'Not saved', 'error');
@@ -1072,6 +1054,9 @@ export function initNoteEditor(article: HTMLElement) {
           for (const label of ['Column 1', 'Column 2']) {
             const cell = document.createElement('th');
             cell.dataset.placeholder = label;
+            // A line box keeps the header the same height as the body row,
+            // instead of collapsing to the absolute placeholder alone.
+            cell.appendChild(document.createElement('br'));
             headRow.appendChild(cell);
           }
           head.appendChild(headRow);
@@ -1080,7 +1065,6 @@ export function initNoteEditor(article: HTMLElement) {
           const bodyRow = document.createElement('tr');
           for (let cell = 0; cell < 2; cell += 1) {
             const td = document.createElement('td');
-            td.dataset.placeholder = 'Empty';
             td.appendChild(document.createElement('br'));
             bodyRow.appendChild(td);
           }
@@ -1360,7 +1344,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     document.addEventListener('selectionchange', updateBubble);
 
-    /* -- title, tags, icon ------------------------------------------------ */
+    /* -- title and icon --------------------------------------------------- */
 
     const plainPaste = (event: ClipboardEvent) => {
       const text = event.clipboardData?.getData('text/plain');
@@ -1369,21 +1353,19 @@ export function initNoteEditor(article: HTMLElement) {
       document.execCommand('insertText', false, text);
     };
 
-    for (const element of [titleEl, descEl, bodyEl]) {
+    for (const element of [titleEl, bodyEl]) {
       if (!element) continue;
       element.addEventListener('paste', plainPaste);
       element.addEventListener('blur', flush);
     }
 
-    for (const element of [titleEl, descEl]) {
+    for (const element of [titleEl]) {
       element?.addEventListener('input', schedule);
       element?.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') event.preventDefault();
       });
     }
 
-    tagsEl?.addEventListener('input', schedule);
-    tagsEl?.addEventListener('blur', flush);
     noteIconInput?.addEventListener('change', schedule);
 
     // Pressing Done stops editing; save what is pending and put the editing UI

@@ -20,3 +20,5 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+.neon
+.env.local

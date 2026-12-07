@@ -15,21 +15,15 @@ const recent = pages
   .sort((a, b) => (b.updated?.getTime() ?? 0) - (a.updated?.getTime() ?? 0))
   .slice(0, 5);
 
-const noteLabel = (count: number) => (count === 0 ? 'No notes yet' : `${count} ${count === 1 ? 'note' : 'notes'}`);
-const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}`;
 ---
 
 <BaseLayout
-  title="HSC Wiki"
-  description="A calm place for HSC study notes, grouped by subject."
+  title="notes"
+  description="Study notes, grouped by subject."
   section="home"
 >
   <header class="page-head">
     <h1 class="page-title">Subjects</h1>
-    <p class="page-sub">
-      {pages.length} {pages.length === 1 ? 'note' : 'notes'} across {subjects.length} subjects.{' '}
-      {canWrite ? 'Pick one, or start a subject of your own.' : 'Pick one to read.'}
-    </p>
   </header>
 
   <div class="subject-grid">
@@ -38,15 +32,18 @@ const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}
         <div class="subject-card" style={subject.style}>
           <a class="subject-card-link" href={`/subjects/${subject.id}`}>
             <span class="subject-band" aria-hidden="true">
-              <span class="subject-band-icon">
-                <Icon name={subject.icon} size={20} strokeWidth={1.7} />
-              </span>
+              <Icon name={subject.icon} size={22} strokeWidth={1.8} />
             </span>
             <span class="subject-body">
               <span class="subject-card-title">{subject.name}</span>
-              <span class="subject-card-meta">
-                {noteLabel(subject.count)} · {pageLabel(subject.subpages.length)}
-              </span>
+              {
+                (subject.count > 0 || subject.subpages.length > 0) && (
+                  <span class="subject-card-meta">
+                    {subject.count} {subject.count === 1 ? 'note' : 'notes'} · {subject.subpages.length}{' '}
+                    {subject.subpages.length === 1 ? 'page' : 'pages'}
+                  </span>
+                )
+              }
             </span>
           </a>
           {
@@ -80,21 +77,6 @@ const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}
     }
   </div>
 
-  {
-    subjects.length === 0 && (
-      <div class="empty-state">
-        <p>No subjects yet.</p>
-        {
-          canWrite && (
-            <a class="btn btn--primary btn--sm" href="/subjects/new">
-              Create your first subject
-            </a>
-          )
-        }
-      </div>
-    )
-  }
-
   <section class="section">
     <div class="section-head">
       <h2 class="section-title">Recently updated</h2>
@@ -111,7 +93,6 @@ const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}
                 </span>
                 <span class="note-row-main">
                   <span class="note-row-title">{page.title}</span>
-                  {page.description && <span class="note-row-desc">{page.description}</span>}
                 </span>
                 <span class="note-row-meta">{subjectName(page.subject)}</span>
               </a>
@@ -126,9 +107,4 @@ const pageLabel = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}
     }
   </section>
 
-  {
-    canWrite && (
-      <p class="home-foot">Hover a subject to edit its name, colour or icon. Every new note lives inside a page.</p>
-    )
-  }
 </BaseLayout>

@@ -8,7 +8,7 @@ updated: 2026-12-07
 order: 3
 ---
 
-> Open this note, press **Edit**, change the title, subject and slug, and you have a new page in the
+> Open this note, press **Edit**, change the title, icon and slug, and you have a new note in the
 > same shape. Nothing here is graded — delete whatever does not help.
 
 ## The big idea

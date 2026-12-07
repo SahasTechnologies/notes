@@ -1,5 +1,5 @@
 ---
-import { ArrowLeft, Pencil, Plus } from '@lucide/astro';
+import { Pencil, Plus } from '@lucide/astro';
 import Icon from '../../../components/Icon.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../../lib/subjects';
@@ -26,7 +26,18 @@ const canWrite = import.meta.env.DEV;
 const subjects = await getSubjects();
 const subject = subjects.find((entry) => entry.id === subpage.subject);
 const notes = subject?.notes.filter((note) => note.page === subpage.id) ?? [];
+const sections = subpage.sections;
+const groups = sections.map((section) => ({
+  ...section,
+  notes: notes.filter((note) => note.section === section.id),
+}));
+// An empty subheading is only useful while writing (it is a drop target);
+// the read-only page shows just the groups that have notes in them.
+const visibleGroups = canWrite ? groups : groups.filter((group) => group.notes.length > 0);
+const ungrouped = notes.filter((note) => !sections.some((section) => section.id === note.section));
 const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
+const showGroups = sections.length > 0;
+const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
 ---
 
 <BaseLayout
@@ -60,67 +71,256 @@ const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
     </div>
     {
       canWrite && (
-        <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
-          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-          New note
-        </a>
+        <div class="page-head-actions">
+          <a class="btn btn--ghost btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/edit`}>
+            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+            Edit page
+          </a>
+          <a class="btn btn--primary btn--sm" href={newNoteHref}>
+            <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+            New note
+          </a>
+        </div>
       )
     }
   </header>
 
   {
-    notes.length > 0 ? (
-      <ul class="note-list note-list--pages">
-        {notes.map((note) => (
-          <li>
-            <a class="note-row" href={`/wiki/${note.id}`}>
-              <span class="note-icon">
-                <Icon name={note.icon} size={15} />
-              </span>
-              <span class="note-row-main">
-                <span class="note-row-title">{note.title}</span>
-                {note.description && <span class="note-row-desc">{note.description}</span>}
-              </span>
-              <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
-            </a>
-          </li>
+    (notes.length > 0 || visibleGroups.length > 0 || canWrite) && (
+      <div class="note-groups" data-note-page>
+        {visibleGroups.map((group) => (
+          <section class="note-group" data-drop-section={group.id}>
+            <h2 class="note-group-title">
+              {group.name}
+              <span class="note-group-count">{group.notes.length}</span>
+            </h2>
+
+            {group.notes.length > 0 ? (
+              <ul class="note-list">
+                {group.notes.map((note) => (
+                  <li>
+                    <a
+                      class="note-row"
+                      href={`/wiki/${note.id}`}
+                      data-note-slug={canWrite ? note.id : undefined}
+                      draggable={canWrite ? 'true' : undefined}
+                      title={canWrite ? 'Drag to a subheading' : undefined}
+                    >
+                      <span class="note-icon">
+                        <Icon name={note.icon} size={15} />
+                      </span>
+                      <span class="note-row-main">
+                        <span class="note-row-title">{note.title}</span>
+                      </span>
+                      <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="note-group-empty">Drag a note here.</p>
+            )}
+          </section>
         ))}
-      </ul>
-    ) : (
-      <div class="empty-state">
-        <p>
-          {canWrite
-            ? `No notes in ${subpage.name} yet. Start with the first one.`
-            : `No notes in ${subpage.name} yet.`}
-        </p>
-        {
-          canWrite && (
-            <a class="btn btn--primary btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/new`}>
-              Add a note
-            </a>
-          )
-        }
+
+        {(!showGroups || ungrouped.length > 0 || canWrite) && (
+          <section class="note-group" data-drop-section="">
+            {showGroups && (
+              <h2 class="note-group-title">
+                Unsorted
+                <span class="note-group-count">{ungrouped.length}</span>
+              </h2>
+            )}
+
+            {ungrouped.length > 0 ? (
+              <ul class="note-list">
+                {ungrouped.map((note) => (
+                  <li>
+                    <a
+                      class="note-row"
+                      href={`/wiki/${note.id}`}
+                      data-note-slug={canWrite ? note.id : undefined}
+                      draggable={canWrite ? 'true' : undefined}
+                      title={canWrite ? 'Drag to a subheading' : undefined}
+                    >
+                      <span class="note-icon">
+                        <Icon name={note.icon} size={15} />
+                      </span>
+                      <span class="note-row-main">
+                        <span class="note-row-title">{note.title}</span>
+                      </span>
+                      <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              showGroups && (
+                <p class="note-group-empty">
+                  {canWrite ? 'Drag a note here to take it out of a subheading.' : 'No unsorted notes.'}
+                </p>
+              )
+            )}
+          </section>
+        )}
       </div>
     )
   }
 
-  <p class="home-foot">
-    <a href={`/subjects/${subpage.subject}`}>
-      <ArrowLeft size={13} stroke-width={1.9} aria-hidden="true" />
-      {subject?.name ?? 'Subject'}
-    </a>
-    {
-      canWrite && (
-        <>
-          <span class="dot-sep" aria-hidden="true">·</span>
-          <a href={`/subjects/${subpage.subject}/${subpage.slug}/edit`}>
-            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-            Edit page
-          </a>
-        </>
-      )
-    }
-    <span class="dot-sep" aria-hidden="true">·</span>
-    <a href="/">All subjects</a>
-  </p>
+  {
+    canWrite && (
+      <div class="section-add" data-section-add data-page-id={subpage.id}>
+        <button class="section-add-toggle" type="button" data-section-toggle>
+          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+          Add subheading
+        </button>
+        <form class="section-add-form" data-section-form hidden>
+          <input
+            name="name"
+            type="text"
+            maxlength="80"
+            placeholder="Subheading name"
+            aria-label="Subheading name"
+            autocomplete="off"
+          />
+          <button class="btn btn--primary btn--sm" type="submit">Add</button>
+          <button class="btn btn--ghost btn--sm" type="button" data-section-cancel>Cancel</button>
+        </form>
+        <p class="section-status" data-section-status role="status" aria-live="polite"></p>
+      </div>
+    )
+  }
+
 </BaseLayout>
+
+<script>
+  const add = document.querySelector<HTMLElement>('[data-section-add]');
+  const pageId = add?.dataset.pageId ?? '';
+  const toggle = add?.querySelector<HTMLButtonElement>('[data-section-toggle]');
+  const form = add?.querySelector<HTMLFormElement>('[data-section-form]');
+  const input = form?.querySelector<HTMLInputElement>('[name="name"]');
+  const cancel = add?.querySelector<HTMLButtonElement>('[data-section-cancel]');
+  const status = add?.querySelector<HTMLElement>('[data-section-status]');
+  const groupsRoot = document.querySelector<HTMLElement>('[data-note-page]');
+
+  const setStatus = (message: string, isError = false) => {
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle('is-error', isError);
+  };
+
+  const post = async (url: string, payload: Record<string, unknown>) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const result = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      synced?: boolean | null;
+    };
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save that.');
+    return result;
+  };
+
+  const openForm = () => {
+    if (!form || !toggle || !input) return;
+    form.hidden = false;
+    toggle.hidden = true;
+    input.value = '';
+    input.focus();
+  };
+
+  const closeForm = () => {
+    if (!form || !toggle) return;
+    form.hidden = true;
+    toggle.hidden = false;
+    setStatus('');
+  };
+
+  toggle?.addEventListener('click', openForm);
+  cancel?.addEventListener('click', closeForm);
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!input) return;
+
+    const name = input.value.trim();
+    if (!name) {
+      setStatus('Give the subheading a name.', true);
+      input.focus();
+      return;
+    }
+
+    setStatus('Adding…');
+    try {
+      await post('/api/wiki/section', { pageId, name });
+      setStatus('Added. Reloading…');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      window.location.reload();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not add that subheading.', true);
+    }
+  });
+
+  let dragged = '';
+
+  document.querySelectorAll<HTMLAnchorElement>('[data-note-slug]').forEach((row) => {
+    row.addEventListener('dragstart', (event) => {
+      dragged = row.dataset.noteSlug ?? '';
+      if (!dragged || !event.dataTransfer) return;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', dragged);
+      document.documentElement.classList.add('is-dragging-note');
+    });
+
+    row.addEventListener('dragend', () => {
+      dragged = '';
+      document.documentElement.classList.remove('is-dragging-note');
+      groupsRoot?.querySelectorAll('.is-drop-target').forEach((group) => group.classList.remove('is-drop-target'));
+    });
+  });
+
+  groupsRoot?.querySelectorAll<HTMLElement>('[data-drop-section]').forEach((group) => {
+    group.addEventListener('dragover', (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      group.classList.add('is-drop-target');
+    });
+
+    group.addEventListener('dragleave', (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (!next || !group.contains(next)) group.classList.remove('is-drop-target');
+    });
+
+    group.addEventListener('drop', async (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      group.classList.remove('is-drop-target');
+
+      const source = document.querySelector<HTMLElement>(`[data-note-slug="${CSS.escape(dragged)}"]`);
+      const from = source?.closest<HTMLElement>('[data-drop-section]')?.dataset.dropSection ?? '';
+      const to = group.dataset.dropSection ?? '';
+
+      if (from === to) {
+        dragged = '';
+        return;
+      }
+
+      setStatus('Moving…');
+      try {
+        const result = await post('/api/wiki/move', { slug: dragged, pageId, section: to });
+        setStatus(result.synced === false ? 'Moved · Neon offline' : 'Moved. Reloading…');
+        await new Promise((resolve) => setTimeout(resolve, result.synced === false ? 1600 : 400));
+        window.location.reload();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'Could not move that note.', true);
+      } finally {
+        dragged = '';
+        document.documentElement.classList.remove('is-dragging-note');
+      }
+    });
+  });
+</script>

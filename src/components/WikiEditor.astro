@@ -6,8 +6,6 @@ interface Props {
   mode: 'new' | 'edit';
   slug: string;
   title: string;
-  description: string;
-  tags: string[];
   body: string;
   icon?: string;
   order?: number;
@@ -21,8 +19,6 @@ const {
   mode,
   slug,
   title,
-  description,
-  tags,
   body,
   icon = 'FileText',
   order = 100,
@@ -83,27 +79,6 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
       </div>
 
       <div class="prop">
-        <label class="prop-key" for="prop-tags">Tags</label>
-        <div class="prop-value">
-          <input id="prop-tags" name="tags" type="text" value={tags.join(', ')} placeholder="Empty" autocomplete="off" />
-        </div>
-      </div>
-
-      <div class="prop">
-        <label class="prop-key" for="prop-summary">Summary</label>
-        <div class="prop-value">
-          <input
-            id="prop-summary"
-            name="description"
-            type="text"
-            value={description}
-            placeholder="Empty"
-            autocomplete="off"
-          />
-        </div>
-      </div>
-
-      <div class="prop">
         <label class="prop-key" for="prop-slug">Slug</label>
         <div class="prop-value prop-value--slug">
           <span class="slug-prefix">/wiki/</span>
@@ -143,8 +118,6 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
 
   const titleInput = form?.querySelector<HTMLInputElement>('[name="title"]');
   const slugInput = form?.querySelector<HTMLInputElement>('[name="slug"]');
-  const tagsInput = form?.querySelector<HTMLInputElement>('[name="tags"]');
-  const descriptionInput = form?.querySelector<HTMLInputElement>('[name="description"]');
   const iconInput = form?.querySelector<HTMLInputElement>('[name="icon"]');
   const bodyInput = form?.querySelector<HTMLTextAreaElement>('[data-body]');
 
@@ -168,11 +141,6 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
     const fields = () => ({
       title: titleInput.value.trim(),
       slug: slugifyPath(slugInput.value || titleInput.value),
-      description: descriptionInput?.value.trim() ?? '',
-      tags: (tagsInput?.value ?? '')
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
       icon: iconInput?.value ?? 'FileText',
       page: root.dataset.pageId ?? '',
       subject: root.dataset.subjectId ?? '',
@@ -201,12 +169,6 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
       slugTouched = slugInput.value.trim().length > 0;
       dirty = true;
     });
-
-    [descriptionInput, tagsInput].forEach((input) =>
-      input?.addEventListener('input', () => {
-        dirty = true;
-      }),
-    );
 
     form.querySelector('[name="icon"]')?.addEventListener('change', () => {
       dirty = true;
@@ -285,7 +247,12 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
           }),
         });
 
-        const result = (await response.json().catch(() => ({}))) as { ok?: boolean; slug?: string; error?: string };
+        const result = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          slug?: string;
+          error?: string;
+          synced?: boolean | null;
+        };
 
         if (!response.ok || !result.ok) {
           throw Object.assign(new Error(result.error || 'The editor server is not available here.'), {
@@ -294,7 +261,10 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
         }
 
         dirty = false;
-        setStatus('Saved. Opening the note…', 'ok');
+        setStatus(
+          result.synced === false ? 'Saved locally; Neon did not receive it. Opening…' : 'Saved. Opening the note…',
+          result.synced === false ? 'warn' : 'ok',
+        );
 
         const target = `/wiki/${result.slug}`;
         for (let attempt = 0; attempt < 8; attempt += 1) {

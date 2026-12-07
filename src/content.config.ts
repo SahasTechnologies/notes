@@ -21,6 +21,8 @@ const wiki = defineCollection({
     subject: z.string().optional(),
     /** id of the page this note belongs to, e.g. "mathematics/algebra" */
     page: z.string().optional(),
+    /** id of the subheading (section) inside that page */
+    section: z.string().optional(),
     /** Lucide icon name, e.g. "FileText" */
     icon: z.string().default('FileText'),
     updated: z.coerce.date().optional(),

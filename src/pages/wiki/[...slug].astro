@@ -6,12 +6,12 @@ import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../lib/subjects';
 import { getSubpages } from '../../lib/subpages';
-import { formatDate, readingTime } from '../../lib/wiki';
+import { formatDate, isPublishedNote, readingTime } from '../../lib/wiki';
 
 export async function getStaticPaths() {
   const entries = await getCollection('wiki', ({ data }) => !data.draft);
 
-  return entries.map((entry) => ({
+  return entries.filter((entry) => isPublishedNote(entry.id)).map((entry) => ({
     params: { slug: entry.id },
     props: { entry },
   }));
@@ -95,43 +95,12 @@ const canEdit = import.meta.env.DEV;
             data-placeholder="Untitled"
             spellcheck="true">{entry.data.title}</h1>
 
-          <p
-            class="note-desc note-desc--editable"
-            data-description
-            data-edit-field
-            contenteditable="false"
-            data-placeholder="Add a summary">{entry.data.description}</p>
         </div>
       </div>
 
       <div class="note-meta">
         <span data-updated>{updated ? `Updated ${formatDate(updated)}` : ''}</span>
         <span data-reading>{readingTime(entry.body ?? '')}</span>
-
-        {
-          subject && (
-            <span class="meta-subject">
-              <span class="subject-dot" style={subject.style} aria-hidden="true" />
-              {subject.name}
-            </span>
-          )
-        }
-
-        <span class="note-tags">
-          {entry.data.tags.map((tag) => <span class="tag">{tag}</span>)}
-        </span>
-
-        {canEdit && (
-          <input
-            class="meta-tags"
-            data-tags
-            type="text"
-            value={entry.data.tags.join(', ')}
-            placeholder="Add tags"
-            aria-label="Tags"
-            disabled
-          />
-        )}
 
         <span class="save-state" data-status role="status" aria-live="polite"></span>
 
@@ -165,13 +134,6 @@ const canEdit = import.meta.env.DEV;
     )}
 
     <div class="prose" data-body data-edit-field contenteditable="false" spellcheck="true"><Content /></div>
-
-    <footer class="note-foot">
-      <a class="btn btn--ghost btn--sm" href={page && subject ? `/subjects/${subject.id}/${page.slug}` : subject ? `/subjects/${subject.id}` : '/'}>
-        ← {page?.name ?? subject?.name ?? 'All subjects'}
-      </a>
-      {canEdit && <span class="foot-hint">Press Edit to change this note</span>}
-    </footer>
   </article>
 </BaseLayout>
 
@@ -179,7 +141,6 @@ const canEdit = import.meta.env.DEV;
   const article = document.querySelector<HTMLElement>('[data-note][data-editable]');
   const button = article?.querySelector<HTMLButtonElement>('[data-edit-toggle]');
   const label = button?.querySelector<HTMLElement>('[data-edit-label]');
-  const tags = article?.querySelector<HTMLInputElement>('[data-tags]');
   const fields = article ? Array.from(article.querySelectorAll<HTMLElement>('[data-edit-field]')) : [];
   let loaded = false;
   let loading = false;
@@ -189,7 +150,6 @@ const canEdit = import.meta.env.DEV;
 
     article.dataset.editable = String(editing);
     for (const field of fields) field.setAttribute('contenteditable', String(editing));
-    if (tags) tags.disabled = !editing;
     if (label) label.textContent = editing ? 'Done' : 'Edit';
     button.setAttribute('aria-pressed', String(editing));
     button.title = editing ? 'Finish editing' : 'Edit this note';

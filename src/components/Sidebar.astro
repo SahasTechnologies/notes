@@ -1,5 +1,5 @@
 ---
-import { BookOpen, Search } from '@lucide/astro';
+import { Search } from '@lucide/astro';
 import Icon from './Icon.astro';
 import { colorStyle } from '../lib/palette';
 import type { Subpage } from '../lib/subpages';
@@ -24,10 +24,7 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
 
 <aside class="sidebar" id="sidebar" tabindex="-1">
   <a class="brand" href="/">
-    <span class="brand-mark" aria-hidden="true">
-      <BookOpen size={16} stroke-width={1.9} />
-    </span>
-    <span class="brand-name">HSC Wiki</span>
+    <span class="brand-name">notes</span>
   </a>
 
   <div class="search">
@@ -65,7 +62,9 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
                       href={`/subjects/${subject.id}/${page.slug}`}
                       aria-current={currentPage === page.id ? 'page' : undefined}
                     >
-                      <Icon name={page.icon} size={14} />
+                      <span class="subpage-avatar" style={subject.style} aria-hidden="true">
+                        <Icon name={page.icon} size={11} />
+                      </span>
                       <span class="subpage-title">{page.name}</span>
                       <span class="subpage-count">{notesIn(page.id).length || ''}</span>
                     </a>
@@ -139,7 +138,7 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
         pages.map((page) => (
           <li
             data-search-row
-            data-search={`${page.title} ${page.description} ${page.tags.join(' ')} ${subjectOf(page.subject)?.name ?? ''} ${subpageOf(page.page)?.name ?? ''}`.toLowerCase()}
+            data-search={`${page.title} ${subjectOf(page.subject)?.name ?? ''} ${subpageOf(page.page)?.name ?? ''}`.toLowerCase()}
           >
             <a class="result-row" href={`/wiki/${page.id}`}>
               <span class="result-icon">

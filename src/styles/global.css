@@ -1,5 +1,5 @@
 /* ==========================================================================
-   HSC Wiki — a light, Notion-style workspace
+   notes — a light, Notion-style workspace
    ========================================================================== */
 
 :root {
@@ -169,17 +169,6 @@ pre {
   border-radius: var(--radius-sm);
 }
 
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 6px;
-  background: var(--navy);
-  color: #fff;
-}
-
 .brand-name {
   font-size: 15px;
   font-weight: 700;
@@ -331,8 +320,12 @@ pre {
   width: 20px;
   height: 20px;
   border-radius: 5px;
-  color: var(--ink, #313f99);
-  background: var(--soft, #eef0fe);
+  color: #fff;
+  background: var(--band, #7c86f5);
+}
+
+.subject-avatar svg {
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.18));
 }
 
 .subject-avatar svg {
@@ -388,6 +381,28 @@ pre {
 
 .subpage.is-active svg {
   color: var(--text-2);
+}
+
+.subpage-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: #fff;
+  background: var(--band, #7c86f5);
+}
+
+.subpage-avatar svg {
+  width: 11px;
+  height: 11px;
+  color: #fff;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.18));
+}
+
+.subpage.is-active .subpage-avatar svg {
+  color: #fff;
 }
 
 .subpage-count {
@@ -536,16 +551,6 @@ pre {
   border-color: #cfcaf6;
 }
 
-.tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  font-size: 11.5px;
-  color: #6b6a66;
-  background: #f1f1ef;
-  border-radius: 4px;
-}
-
 .muted {
   color: var(--muted);
   font-size: 13.5px;
@@ -606,17 +611,12 @@ pre {
   align-items: center;
   height: 62px;
   padding: 0 12px;
+  color: #fff;
   background: var(--band, #e5e4e1);
 }
 
-.subject-band-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: var(--ink, #313f99);
-  background: rgba(255, 255, 255, 0.62);
-  border-radius: 8px;
+.subject-band svg {
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.18));
 }
 
 .subject-edit {
@@ -791,14 +791,6 @@ pre {
   white-space: nowrap;
 }
 
-.note-row-desc {
-  font-size: 12.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .note-row-meta {
   flex: none;
   font-size: 12px;
@@ -818,6 +810,122 @@ pre {
   background: var(--sidebar);
   border: 1px dashed #d9d8d4;
   border-radius: var(--radius);
+}
+
+/* Subheadings group the notes inside a page. ------------------------------ */
+
+.note-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 10px;
+}
+
+.note-group {
+  margin: -4px;
+  padding: 4px;
+  border-radius: 8px;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.note-group.is-drop-target {
+  background: rgba(91, 83, 201, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(91, 83, 201, 0.3);
+}
+
+.note-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 8px 10px 4px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.note-group-count {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.note-group-empty {
+  margin: 2px 10px 6px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+[data-note-slug] {
+  cursor: grab;
+}
+
+[data-note-slug]:active {
+  cursor: grabbing;
+}
+
+/* While a note is being dragged, every group shows that it can take it. */
+html.is-dragging-note [data-drop-section] {
+  outline: 1px dashed var(--line-strong);
+  outline-offset: 4px;
+}
+
+.section-add {
+  margin-top: 24px;
+}
+
+.section-add-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-left: -8px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.section-add-toggle:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.section-add-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.section-add-form input {
+  width: min(280px, 100%);
+  height: 32px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.section-add-form input:focus {
+  outline: none;
+  border-color: #c4c1ba;
+  box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.06);
+}
+
+.section-status {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.section-status.is-error {
+  color: #b23b3b;
 }
 
 .home-foot {
@@ -868,7 +976,11 @@ pre {
   height: 46px;
   border-radius: 10px;
   background: var(--band, #e5e4e1);
-  color: var(--ink, #313f99);
+  color: #fff;
+}
+
+.subject-icon svg {
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.18));
 }
 
 .page-head-text {
@@ -879,6 +991,13 @@ pre {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
+}
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -913,9 +1032,13 @@ pre {
   place-items: center;
   width: 28px;
   height: 28px;
-  color: var(--ink, #313f99);
-  background: var(--soft, #eef0fe);
+  color: #fff;
+  background: var(--band, #e5e4e1);
   border-radius: 7px;
+}
+
+.subpage-icon svg {
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.18));
 }
 
 .subpage-name {
@@ -946,17 +1069,6 @@ pre {
 
 .subpage-add:hover {
   color: var(--text);
-}
-
-.subpage-empty {
-  margin: 2px 0 0 38px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.section-note {
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* --------------------------------------------------------------------------
@@ -1007,13 +1119,6 @@ pre {
   letter-spacing: -0.028em;
 }
 
-.note-desc {
-  margin-top: 10px;
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: var(--muted);
-}
-
 .note-meta {
   display: flex;
   align-items: center;
@@ -1030,32 +1135,18 @@ pre {
   margin-left: auto;
 }
 
-.note-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 48px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-}
-
 /* Inline editing ---------------------------------------------------------- */
 
 /* Editing feels like a document: no field chrome, no focus rings, no hover
    tint. The caret and the text are the only things that move. */
-.note-title[contenteditable='true'],
-.note-desc--editable {
+.note-title[contenteditable='true'] {
   border-radius: 0;
   transition: none;
 }
 
 .note-title[contenteditable='true']:hover,
-.note-desc--editable:hover,
 .note-title[contenteditable='true']:focus,
-.note-title[contenteditable='true']:focus-visible,
-.note-desc--editable:focus,
-.note-desc--editable:focus-visible {
+.note-title[contenteditable='true']:focus-visible {
   background: transparent;
   outline: none;
   box-shadow: none;
@@ -1069,20 +1160,6 @@ pre {
 .note-title[contenteditable='true'] {
   margin-inline: 0;
   padding-inline: 0;
-}
-
-.note-desc--editable {
-  min-height: 1.5em;
-  margin-inline: 0;
-  padding: 0;
-}
-
-.note-desc:empty {
-  margin-top: 6px;
-}
-
-.note:not([data-editable='true']) .note-desc:empty {
-  display: none;
 }
 
 /* Placeholders sit at the caret, like a real placeholder, rather than pushing
@@ -1183,20 +1260,6 @@ pre {
   height: 24px;
 }
 
-.note-tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.note:not([data-editable='true']) .meta-tags {
-  display: none;
-}
-
-.note[data-editable='true'] .note-tags {
-  display: none;
-}
-
 .save-state {
   font-size: 12px;
   color: var(--muted);
@@ -1212,35 +1275,6 @@ pre {
 
 .save-state.is-error {
   color: #b23b3b;
-}
-
-.meta-subject {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.meta-tags {
-  width: 110px;
-  padding: 2px 5px;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 4px;
-}
-
-.meta-tags::placeholder {
-  color: var(--faint);
-}
-
-.meta-tags:hover,
-.meta-tags:focus {
-  background: var(--hover);
-  outline: none;
 }
 
 .bubble-bar {
@@ -1605,11 +1639,6 @@ pre {
   justify-content: center;
 }
 
-.foot-hint {
-  font-size: 12px;
-  color: var(--muted);
-}
-
 /* --------------------------------------------------------------------------
    Prose — Notion-style reading
    -------------------------------------------------------------------------- */
@@ -1806,7 +1835,10 @@ pre {
 
 .prose th,
 .prose td {
-  padding: 6px 10px;
+  position: relative;
+  height: 34px;
+  min-width: 84px;
+  padding: 7px 10px;
   text-align: left;
   vertical-align: top;
   border: 1px solid var(--line);
@@ -1815,6 +1847,12 @@ pre {
 .prose th {
   font-weight: 600;
   background: var(--panel);
+}
+
+/* Keep the header hint on the same baseline as the text you type. */
+.prose[contenteditable='true'] th[data-placeholder]::before {
+  top: 7px;
+  left: 10px;
 }
 
 .prose hr {
@@ -2384,9 +2422,14 @@ pre {
     flex-wrap: wrap;
   }
 
-  .page-head-action {
+  .page-head-action,
+  .page-head-actions {
     margin-left: 0;
     width: 100%;
+  }
+
+  .page-head-actions {
+    flex-wrap: wrap;
   }
 
   .note-row-meta {

@@ -1,5 +1,10 @@
 import rawPages from '../content/pages.json';
 
+export type SubpageSection = {
+  id: string;
+  name: string;
+};
+
 export type Subpage = {
   /** "mathematics/algebra" — globally unique. */
   id: string;
@@ -8,6 +13,8 @@ export type Subpage = {
   slug: string;
   name: string;
   icon: string;
+  /** Subheadings that group the notes inside this page. */
+  sections: SubpageSection[];
   order: number;
 };
 
@@ -16,6 +23,7 @@ type StoredPage = {
   subject?: unknown;
   name?: unknown;
   icon?: unknown;
+  sections?: unknown;
   order?: unknown;
 };
 
@@ -25,12 +33,27 @@ const toSubpage = (entry: StoredPage): Subpage | null => {
   const name = typeof entry.name === 'string' ? entry.name.trim() : '';
   if (!id || !subject || !name) return null;
 
+  const sections: SubpageSection[] = Array.isArray(entry.sections)
+    ? entry.sections
+        .map((section) => {
+          if (!section || typeof section !== 'object') return null;
+          const id = typeof (section as { id?: unknown }).id === 'string' ? (section as { id: string }).id.trim() : '';
+          const name =
+            typeof (section as { name?: unknown }).name === 'string'
+              ? (section as { name: string }).name.trim()
+              : '';
+          return id && name ? { id, name } : null;
+        })
+        .filter((section): section is SubpageSection => section !== null)
+    : [];
+
   return {
     id,
     subject,
     slug: id.split('/').slice(1).join('/'),
     name,
     icon: typeof entry.icon === 'string' && entry.icon.trim() ? entry.icon.trim() : 'FileText',
+    sections,
     order: typeof entry.order === 'number' && Number.isFinite(entry.order) ? entry.order : 100,
   };
 };

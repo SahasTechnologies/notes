@@ -1,7 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { icons } from 'lucide';
+import { loadEnv } from 'vite';
+import { configure as configureNeon, isConfigured, updateNoteSection, upsertNote } from './neon-store.mjs';
 
 /**
  * Dev-only helper that lets the browser write the wiki.
@@ -10,6 +13,8 @@ import { icons } from 'lucide';
  *   POST /api/wiki/subject  { name, color, icon }
  *   PUT  /api/wiki/subject  { id, name, color, icon }
  *   POST /api/wiki/page     { subject, name, icon }
+ *   POST /api/wiki/section  { pageId, name }
+ *   POST /api/wiki/move     { slug, pageId, section }
  *
  * The save endpoint writes src/content/wiki/<slug>.md; subjects and pages
  * live in the two JSON files next to it. None of this ships to the production
@@ -86,7 +91,7 @@ const normalizeTags = (value) => {
   return [...new Set(list.map((tag) => String(tag).trim()).filter(Boolean))];
 };
 
-function toMarkdown({ title, description, tags, subject, page, icon, body, order, extra = [] }) {
+function toMarkdown({ title, description, tags, subject, page, section, icon, body, order, extra = [] }) {
   const lines = ['---', `title: ${yamlString(title)}`];
   if (description) lines.push(`description: ${yamlString(description)}`);
 
@@ -99,6 +104,7 @@ function toMarkdown({ title, description, tags, subject, page, icon, body, order
 
   if (subject) lines.push(`subject: ${yamlString(subject)}`);
   if (page) lines.push(`page: ${yamlString(page)}`);
+  if (section) lines.push(`section: ${yamlString(section)}`);
   if (icon) lines.push(`icon: ${yamlString(icon)}`);
   lines.push(`updated: ${todayISO()}`);
   lines.push(`order: ${order}`);
@@ -108,7 +114,62 @@ function toMarkdown({ title, description, tags, subject, page, icon, body, order
   return lines.join('\n');
 }
 
-const MANAGED_KEYS = new Set(['title', 'description', 'tags', 'subject', 'page', 'icon', 'updated', 'order']);
+const MANAGED_KEYS = new Set([
+  'title',
+  'description',
+  'tags',
+  'subject',
+  'page',
+  'section',
+  'icon',
+  'updated',
+  'order',
+]);
+
+const frontmatterBlock = (source) => /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1] ?? '';
+
+const unquote = (value) => {
+  const raw = String(value ?? '').trim();
+  if (raw.startsWith('"') && raw.endsWith('"')) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw.slice(1, -1);
+    }
+  }
+  if (raw.startsWith("'") && raw.endsWith("'")) return raw.slice(1, -1).replace(/''/g, "'");
+  return raw;
+};
+
+/** Read one scalar frontmatter value without pulling in a YAML parser. */
+function readFrontmatterValue(source, key) {
+  const match = new RegExp(`^${key}:\\s*(.+?)\\s*$`, 'm').exec(frontmatterBlock(source));
+  return match ? unquote(match[1]) : '';
+}
+
+/** Read a tags list, inline ([a, b]) or block (- a). */
+function readFrontmatterTags(source) {
+  const block = frontmatterBlock(source);
+  const inline = /^tags:\s*\[(.*)\]\s*$/m.exec(block);
+  if (inline) {
+    return inline[1]
+      .split(',')
+      .map((tag) => unquote(tag))
+      .filter(Boolean);
+  }
+
+  const lines = block.split(/\r?\n/);
+  const start = lines.findIndex((line) => /^tags:\s*$/.test(line));
+  if (start < 0) return [];
+
+  const tags = [];
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const item = /^\s+-\s+(.+)$/.exec(lines[index]);
+    if (!item) break;
+    tags.push(unquote(item[1]));
+  }
+  return tags.filter(Boolean);
+}
 
 /** Simple scalar frontmatter lines the save should not silently drop. */
 function preservedFrontmatter(source) {
@@ -166,16 +227,40 @@ function assertLocalRequest(req) {
   }
 }
 
-async function readSubjects(file) {
+async function readJsonList(file) {
+  let source;
   try {
-    const list = JSON.parse(await fs.readFile(file, 'utf8'));
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
+    source = await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw Object.assign(
+      new Error(`Could not read ${path.basename(file)}. Nothing was changed.`),
+      { status: 500 },
+    );
   }
+
+  let list;
+  try {
+    list = JSON.parse(source);
+  } catch {
+    throw Object.assign(
+      new Error(`${path.basename(file)} is not valid JSON. Fix it before saving; nothing was changed.`),
+      { status: 500 },
+    );
+  }
+
+  if (!Array.isArray(list)) {
+    throw Object.assign(
+      new Error(`${path.basename(file)} must contain a JSON list. Nothing was changed.`),
+      { status: 500 },
+    );
+  }
+
+  return list;
 }
 
-const readPages = readSubjects;
+const readSubjects = readJsonList;
+const readPages = readJsonList;
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -206,11 +291,36 @@ export default function wikiEditor() {
   let root = process.cwd();
   let reloadSuppressedUntil = 0;
 
+  /**
+   * Only notes committed to Git are mirrored to the public database. A new or
+   * private local note stays out of Neon until it is committed, so the online
+   * copy can never expose something the site itself would not publish.
+   */
+  const isTrackedNote = (slug) => {
+    try {
+      const output = execFileSync(
+        'git',
+        ['-C', root, 'ls-files', '--', `${CONTENT_DIR}/${slug}.md`],
+        { encoding: 'utf8' },
+      );
+      return output.trim() !== '';
+    } catch {
+      // No Git available: do not block local saves from being mirrored.
+      return true;
+    }
+  };
+
   return {
     name: 'wiki-editor',
     hooks: {
       'astro:config:setup': ({ config, updateConfig }) => {
         root = config.root instanceof URL ? fileURLToPath(config.root) : String(config.root);
+
+        // `neon deploy` writes DATABASE_URL to .env.local. The editor mirrors
+        // each successful save there; if Neon is unavailable the Markdown file
+        // is still the source of truth and the save still succeeds.
+        const env = loadEnv('development', root, '');
+        configureNeon(process.env.DATABASE_URL || env.DATABASE_URL);
 
         updateConfig({
           vite: {
@@ -245,7 +355,15 @@ export default function wikiEditor() {
                     const url = new URL(req.url ?? '/', 'http://localhost');
                     const route = url.pathname;
 
-                    if (!['/api/wiki/save', '/api/wiki/subject', '/api/wiki/page'].includes(route)) {
+                    if (
+                      ![
+                        '/api/wiki/save',
+                        '/api/wiki/subject',
+                        '/api/wiki/page',
+                        '/api/wiki/section',
+                        '/api/wiki/move',
+                      ].includes(route)
+                    ) {
                       return next();
                     }
 
@@ -351,6 +469,110 @@ export default function wikiEditor() {
                         return sendJson(res, 200, { ok: true, id, slug, name, icon });
                       }
 
+                      if (route === '/api/wiki/section') {
+                        const pageId = String(payload.pageId ?? '').trim();
+                        const name = String(payload.name ?? '')
+                          .replace(/\s+/g, ' ')
+                          .trim();
+                        if (!name) throw badRequest('A subheading needs a name.');
+                        if (name.length > 80) throw badRequest('That subheading name is too long.');
+
+                        const file = path.resolve(root, PAGES_FILE);
+                        const list = await readPages(file);
+                        const index = list.findIndex((entry) => entry.id === pageId);
+                        if (index < 0) throw badRequest('That page does not exist.', 404);
+
+                        const sections = Array.isArray(list[index].sections)
+                          ? list[index].sections.filter(
+                              (section) =>
+                                section && typeof section.id === 'string' && typeof section.name === 'string',
+                            )
+                          : [];
+
+                        if (sections.some((section) => section.name.toLowerCase() === name.toLowerCase())) {
+                          throw badRequest(`“${name}” is already a subheading here.`, 409);
+                        }
+
+                        let id = slugify(name) || 'section';
+                        let suffix = 2;
+                        while (sections.some((section) => section.id === id)) {
+                          id = `${slugify(name) || 'section'}-${suffix}`;
+                          suffix += 1;
+                        }
+
+                        list[index] = { ...list[index], sections: [...sections, { id, name }] };
+                        await fs.writeFile(file, `${JSON.stringify(list, null, 2)}\n`, 'utf8');
+
+                        return sendJson(res, 200, { ok: true, id, name });
+                      }
+
+                      if (route === '/api/wiki/move') {
+                        const slug = String(payload.slug ?? '').trim();
+                        const pageId = String(payload.pageId ?? '').trim();
+                        const section = String(payload.section ?? '').trim();
+                        const parts = slug.split('/').filter(Boolean);
+
+                        if (!parts.length || !parts.every((part) => SLUG_PATTERN.test(part))) {
+                          throw badRequest('That note slug is not valid.');
+                        }
+
+                        const pages = await readPages(path.resolve(root, PAGES_FILE));
+                        const page = pages.find((entry) => entry.id === pageId);
+                        if (!page) throw badRequest('That page does not exist.', 404);
+
+                        const sections = Array.isArray(page.sections)
+                          ? page.sections.filter(
+                              (entry) =>
+                                entry && typeof entry.id === 'string' && typeof entry.name === 'string',
+                            )
+                          : [];
+                        if (section && !sections.some((entry) => entry.id === section)) {
+                          throw badRequest('That subheading does not exist in this page.');
+                        }
+
+                        const directory = path.resolve(root, CONTENT_DIR);
+                        const file = path.resolve(directory, `${slug}.md`);
+                        if (!file.startsWith(directory + path.sep)) {
+                          throw badRequest('That note slug is not allowed.');
+                        }
+
+                        let source;
+                        try {
+                          source = await fs.readFile(file, 'utf8');
+                        } catch {
+                          throw badRequest('That note does not exist.', 404);
+                        }
+
+                        if (readFrontmatterValue(source, 'page') !== pageId) {
+                          throw badRequest('That note is not in this page.', 409);
+                        }
+
+                        const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source);
+                        if (!block) throw badRequest('That note has no frontmatter.');
+
+                        const lines = block[1]
+                          .split(/\r?\n/)
+                          .filter((line) => !/^\s*section:\s*/.test(line));
+                        if (section) lines.push(`section: ${yamlString(section)}`);
+
+                        const updatedSource = `---\n${lines.join('\n')}\n---${source.slice(block.index + block[0].length)}`;
+                        await fs.writeFile(file, updatedSource, 'utf8');
+
+                        let synced = null;
+                        if (isConfigured() && isTrackedNote(slug)) {
+                          try {
+                            // Zero rows means the note was never mirrored; the
+                            // local move still succeeded, so do not warn.
+                            synced = (await updateNoteSection(slug, section)) > 0 ? true : null;
+                          } catch (error) {
+                            synced = false;
+                            console.warn(`[neon] Could not update ${slug}: ${error?.message ?? error}`);
+                          }
+                        }
+
+                        return sendJson(res, 200, { ok: true, slug, section, synced });
+                      }
+
                       const title = String(payload.title ?? '').trim();
                       const requested = String(payload.slug ?? '').trim();
                       const segments = requested.split('/').filter(Boolean);
@@ -398,8 +620,15 @@ export default function wikiEditor() {
                         exists = true;
                         const match = /^order:\s*(\d+)\s*$/m.exec(previous);
                         if (match) order = Number(match[1]);
-                      } catch {
-                        // New page.
+                      } catch (error) {
+                        // Only a missing file is a new note; any other read
+                        // error must abort rather than overwrite what is there.
+                        if (error?.code !== 'ENOENT') {
+                          throw Object.assign(
+                            new Error('Could not read the existing note. Nothing was overwritten.'),
+                            { status: 500 },
+                          );
+                        }
                       }
 
                       const originalSlug = String(payload.originalSlug ?? '').trim();
@@ -412,28 +641,73 @@ export default function wikiEditor() {
 
                       reloadSuppressedUntil = Date.now() + 4000;
 
+                      // The note page no longer edits summaries or tags. When
+                      // those fields are absent, keep whatever is on disk
+                      // instead of wiping it; the same goes for the section a
+                      // note was dragged into.
+                      const description =
+                        payload.description === undefined
+                          ? readFrontmatterValue(previous, 'description')
+                          : String(payload.description ?? '').trim();
+                      const tags =
+                        payload.tags === undefined
+                          ? readFrontmatterTags(previous)
+                          : normalizeTags(payload.tags);
+                      const section =
+                        payload.section === undefined
+                          ? readFrontmatterValue(previous, 'section')
+                          : String(payload.section ?? '').trim();
+                      const icon = normalizeIcon(payload.icon, 'FileText');
+                      const body = String(payload.body ?? '');
+
                       await fs.mkdir(path.dirname(file), { recursive: true });
                       await fs.writeFile(
                         file,
                         toMarkdown({
                           title,
-                          description: String(payload.description ?? '').trim(),
-                          tags: normalizeTags(payload.tags),
+                          description,
+                          tags,
                           subject,
                           page: pageId,
-                          icon: normalizeIcon(payload.icon, 'FileText'),
-                          body: String(payload.body ?? ''),
+                          section,
+                          icon,
+                          body,
                           order,
                           extra: preservedFrontmatter(previous),
                         }),
                         'utf8',
                       );
 
+                      let synced = null;
+                      if (isConfigured() && isTrackedNote(slug)) {
+                        try {
+                          await upsertNote({
+                            slug,
+                            title,
+                            description,
+                            tags,
+                            subject,
+                            page: pageId,
+                            section,
+                            icon,
+                            body,
+                            updated: todayISO(),
+                            order,
+                            draft: readFrontmatterValue(previous, 'draft') === 'true',
+                          });
+                          synced = true;
+                        } catch (error) {
+                          synced = false;
+                          console.warn(`[neon] Could not sync ${slug}: ${error?.message ?? error}`);
+                        }
+                      }
+
                       return sendJson(res, 200, {
                         ok: true,
                         slug,
                         updated: todayISO(),
                         file: `${CONTENT_DIR}/${slug}.md`,
+                        synced,
                       });
                     } catch (error) {
                       const status = typeof error?.status === 'number' ? error.status : 500;

@@ -1,9 +1,8 @@
-# HSC Wiki
+# notes
 
-A light, Notion-style wiki built with [Astro](https://astro.build). The home screen is a grid of
-coloured subject cards, and every note is edited in place: click the title, the summary, the tags or
-the page body and type. Changes are converted back to Markdown and written straight to the repo as
-you go, so there is no separate editor screen.
+A light, Notion-style study wiki built with [Astro](https://astro.build). The home screen is a
+grid of coloured subject cards; every note is edited in place. Changes are converted back to
+Markdown and written to the repo, and are mirrored to Postgres on Neon when it is configured.
 
 ```bash
 bun install
@@ -11,38 +10,26 @@ bun run dev      # http://localhost:4321
 bun run build    # static site in dist/
 ```
 
-## Adding a subject
+## Adding subjects, pages and notes
 
-Click **Add subject** on the home screen (or the **+** beside *Library* in the sidebar), name it,
-pick one of the eight colours, and press **Create subject**.
-
-Subjects live in `src/content/subjects.json`:
-
-```json
-[{ "id": "psychology", "name": "Psychology", "color": "pink", "order": 1 }]
-```
-
-## Adding a note
-
-- **In the browser:** **New page** → choose a subject → write → **Save page**
-  (`Ctrl`/`Cmd` + `S`). The file lands in `src/content/wiki/<slug>.md` and the note appears under
-  its subject immediately.
-- **Editing:** open any note and click into it. The title, summary, tags, subject and prose are all
-  editable in place. Type `/` on an empty line for the block menu (text, headings, bulleted and
-  numbered lists, quote, code, divider) and keep typing to filter it; `↑`/`↓` and `Enter` work too.
-  Select text to get the floating bold / italic / inline-code bar. Saves happen about a second after
-  you stop typing (or on blur, or `Ctrl`/`Cmd` + `S`), and the page updates its own reading time and
-  date.
+- **Add subject** on the home screen, or the **+** beside *Library* in the sidebar.
+- **Add page** inside a subject creates a page (a subtopic such as “Algebra” or “Cells”).
+- **New note** inside a page writes a note there. Notes can also sit directly in a subject.
+- **Edit** on a note turns its title and body into an in-place editor. Type `/` on an empty line
+  for the block menu, and use the floating bar to format a selection. Saves happen about a second
+  after you stop typing, on blur, or with `Ctrl`/`Cmd` + `S`.
+- **Subheadings** group the notes inside a page. Add one with **Add subheading**, then drag a note
+  row into another group to move it. The section is stored in the note's `section` frontmatter.
 - **By hand:** add a Markdown file to `src/content/wiki/`. The file name is the URL:
   `calculus.md` becomes `/wiki/calculus`.
 
 ```md
 ---
 title: 'Differentiation rules'
-description: 'The rules worth memorising, and when each one applies.'
-tags:
-  - calculus
 subject: mathematics
+page: mathematics/calculus
+section: basics
+icon: Sigma
 updated: 2026-12-07
 order: 1
 ---
@@ -52,50 +39,76 @@ order: 1
 Write here.
 ```
 
-| Field         | Required | Notes                                        |
-| ------------- | -------- | -------------------------------------------- |
-| `title`       | Yes      | Note heading and sidebar label.              |
-| `description` | No       | Shown under the title and on the home page.  |
-| `tags`        | No       | Small labels under the title.                |
-| `subject`     | No       | `id` from `subjects.json`.                   |
-| `updated`     | No       | Date in the note header.                     |
-| `order`       | No       | Ordering within a subject.                   |
-| `draft`       | No       | `true` keeps the note out of the build.      |
+| Field     | Required | Notes                                                    |
+| --------- | -------- | -------------------------------------------------------- |
+| `title`   | Yes      | Note heading and sidebar label.                          |
+| `subject` | No       | `id` from `subjects.json`.                               |
+| `page`    | No       | Page id, e.g. `mathematics/calculus`.                    |
+| `section` | No       | Subheading id inside that page.                          |
+| `icon`    | No       | Any Lucide icon name.                                    |
+| `updated` | No       | Date in the note header.                                 |
+| `order`   | No       | Ordering within a subject or page.                       |
+| `draft`   | No       | `true` keeps the note out of the build.                  |
+
+`description` and `tags` can still exist in old frontmatter; the current UI neither shows nor edits
+them, and an in-place save preserves them.
 
 ## How saving works
 
-`src/integrations/wiki-editor.mjs` adds two dev-only endpoints to the Astro dev server:
+`src/integrations/wiki-editor.mjs` adds dev-only endpoints to the Astro dev server:
 
-- `POST /api/wiki/save` — writes a note's Markdown and frontmatter, keeping its existing `order`.
-- `POST /api/wiki/subject` — appends a subject to `subjects.json`.
+- `POST /api/wiki/save` — writes a note's Markdown and frontmatter, keeping its existing `order`,
+  `description`, `tags`, `section` and other unowned scalar fields.
+- `POST /api/wiki/subject` / `POST /api/wiki/page` — append or update a subject or page.
+- `POST /api/wiki/section` — appends a subheading to a page in `pages.json`.
+- `POST /api/wiki/move` — changes a note's `section` when it is dragged.
 
 They exist only under `astro dev`. The note page checks `import.meta.env.DEV`: in development the
-content is editable and autosaves, and in a static build the same page renders read-only (the editor
-script is not even included in the bundle).
+content is editable and autosaves, and in a static build the same page renders read-only.
+
+### Neon
+
+Notes are mirrored to a `notes` table in Postgres on Neon after a successful local save or section
+move. The local Markdown file stays the source of truth for the static site.
+
+```bash
+neon deploy                     # writes DATABASE_URL to .env.local
+npm run neon:seed               # upload the tracked notes
+npm run neon:status             # row count + most recently synced
+npm run neon:check-api          # exercise functions/api/notes.js
+```
+
+`functions/api/notes.js` is a read-only Pages Function at `/api/notes`. It needs a `DATABASE_URL`
+environment variable on the Cloudflare Pages project (`notes`); without it the endpoint returns 503.
+The production site is still a static read-only copy, so editing from another device is not enabled
+yet. Only tracked notes are seeded, and untracked notes are excluded from `npm run build` so a local
+private note cannot be published by uploading `dist/` by hand.
 
 ## Project structure
 
 ```
+functions/api/notes.js          read-only Neon API for Cloudflare Pages
+scripts/                        Neon seed/status/delete/API proofs
 src/
   content.config.ts             notes + subjects collections
   content/wiki/                 the notes (Markdown)
   content/subjects.json         subjects and their colours
+  content/pages.json            pages and their subheadings
   components/Sidebar.astro      library, note tree, search
-  components/WikiEditor.astro   the new-page editor
-  integrations/wiki-editor.mjs  dev save endpoints
+  components/WikiEditor.astro   the new-note editor
+  integrations/wiki-editor.mjs  dev save/move/section endpoints
+  integrations/neon-store.mjs   Postgres schema and upserts
   layouts/BaseLayout.astro      framed app shell
   lib/                          collection queries, palette, frontmatter
-  pages/index.astro             subject grid + recent notes
-  pages/subjects/[slug].astro   one subject
-  pages/subjects/new.astro      add a subject
+  pages/index.astro             subject grid
+  pages/subjects/               subjects, pages and their notes
   pages/wiki/[...slug].astro    a note, and its in-place editor
-  pages/new.astro               new note
   scripts/note-editor.ts        inline editing, Markdown round-trip, autosave
   styles/global.css             the theme
 ```
 
 ## Deploying
 
-`bun run build` produces a static site in `dist/` — put it on any static host. Notes are read-only in
-that build, so add them locally (with the dev editor) and deploy again. The live copy is on
-Cloudflare Pages at <https://hsc.shimpi.dev>.
+`bun run build` produces a static site in `dist/`. The live copy is on Cloudflare Pages at
+<https://notes.shimpi.dev>. Add `DATABASE_URL` in the Pages project settings to activate the
+read-only `/api/notes` endpoint; note editing remains local.

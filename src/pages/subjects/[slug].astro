@@ -1,5 +1,5 @@
 ---
-import { Pencil, Plus } from '@lucide/astro';
+import { Plus } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { getSubjects } from '../../lib/subjects';
@@ -42,7 +42,7 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
   </header>
 
   {
-    subject.subpages.length > 0 ? (
+    subject.subpages.length > 0 && (
       <div class="subpage-sections">
         {subject.subpages.map((page) => {
           const notes = subject.notes.filter((note) => note.page === page.id);
@@ -55,7 +55,7 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                 <a class="subpage-name" href={`/subjects/${subject.id}/${page.slug}`}>
                   {page.name}
                 </a>
-                <span class="subpage-count">{notes.length ? `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}` : 'Empty'}</span>
+                <span class="subpage-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>
                 {
                   canWrite && (
                     <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
@@ -66,7 +66,7 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                 }
               </div>
 
-              {notes.length > 0 ? (
+              {notes.length > 0 && (
                 <ul class="note-list">
                   {notes.map((note) => (
                     <li>
@@ -76,30 +76,16 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                         </span>
                         <span class="note-row-main">
                           <span class="note-row-title">{note.title}</span>
-                          {note.description && <span class="note-row-desc">{note.description}</span>}
                         </span>
                         <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
                       </a>
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p class="subpage-empty">Nothing in this page yet.</p>
               )}
             </section>
           );
         })}
-      </div>
-    ) : (
-      <div class="empty-state">
-        <p>A page is a subtopic of {subject.name} that holds notes, like “Algebra” or “Cells”.</p>
-        {
-          canWrite && (
-            <a class="btn btn--primary btn--sm" href={`/subjects/${subject.id}/new`}>
-              Add the first page
-            </a>
-          )
-        }
       </div>
     )
   }
@@ -109,7 +95,6 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
       <section class="section">
         <div class="section-head">
           <h2 class="section-title">Notes</h2>
-          <span class="section-note">Not in a page</span>
         </div>
         <ul class="note-list">
           {unfiled.map((note) => (
@@ -120,7 +105,6 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                 </span>
                 <span class="note-row-main">
                   <span class="note-row-title">{note.title}</span>
-                  {note.description && <span class="note-row-desc">{note.description}</span>}
                 </span>
                 <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
               </a>
@@ -131,18 +115,4 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
     )
   }
 
-  <p class="home-foot">
-    {
-      canWrite && (
-        <>
-          <a href={`/subjects/${subject.id}/edit`}>
-            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-            Edit subject
-          </a>
-          <span class="dot-sep" aria-hidden="true">·</span>
-        </>
-      )
-    }
-    <a href="/">All subjects</a>
-  </p>
 </BaseLayout>

@@ -23,7 +23,7 @@ interface Props {
 
 const { title, description = '', current, currentPage, section, wide = false } = Astro.props;
 const [subjects, pages, subpages] = await Promise.all([getSubjects(), getWikiPages(), getSubpages()]);
-const siteName = 'HSC Wiki';
+const siteName = 'notes';
 const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
 ---
 
