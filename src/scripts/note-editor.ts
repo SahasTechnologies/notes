@@ -40,6 +40,36 @@ if (article) {
     });
     turndown.use(gfm);
     turndown.remove(['script', 'style']);
+
+    // Turndown reads <pre> as textContent, which drops every line break: the
+    // Enter key writes <br>/<div>, and the server-rendered blocks use Shiki's
+    // per-line spans. Both would collapse to one line on save.
+    const codeBlockText = (pre: HTMLElement) => {
+      const code = pre.querySelector('code') ?? pre;
+      const clone = code.cloneNode(true) as HTMLElement;
+
+      const lines = Array.from(clone.querySelectorAll('.line'));
+      if (lines.length > 1) {
+        return lines.map((line) => (line.textContent ?? '').replace(/\u00a0/g, ' ')).join('\n');
+      }
+
+      for (const br of Array.from(clone.querySelectorAll('br'))) br.replaceWith('\n');
+      for (const block of Array.from(clone.querySelectorAll('div, p')).reverse()) {
+        block.replaceWith(`\n${block.textContent ?? ''}\n`);
+      }
+
+      return (clone.textContent ?? '').replace(/\u00a0/g, ' ');
+    };
+
+    turndown.addRule('codeBlockLines', {
+      filter: ['pre'],
+      replacement: (_content, node) => {
+        const pre = node as HTMLElement;
+        const text = codeBlockText(pre).replace(/\n+$/, '');
+        const language = (pre.getAttribute('data-language') || '').replace(/^plaintext$/i, '');
+        return `\n\n\`\`\`${language}\n${text}\n\`\`\`\n\n`;
+      },
+    });
     turndown.addRule('boldTag', { filter: ['b'], replacement: (content) => `**${content}**` });
     turndown.addRule('italicTag', { filter: ['i'], replacement: (content) => `_${content}_` });
 
