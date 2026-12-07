@@ -23,6 +23,12 @@ const MAX_BODY_BYTES = 1_000_000;
 
 const yamlString = (value) => JSON.stringify(String(value ?? ''));
 
+const todayISO = () => {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
 const slugify = (value) =>
   String(value ?? '')
     .normalize('NFKD')
@@ -49,7 +55,7 @@ function toMarkdown({ title, description, tags, subject, body, order }) {
   }
 
   if (subject) lines.push(`subject: ${yamlString(subject)}`);
-  lines.push(`updated: ${new Date().toISOString().slice(0, 10)}`);
+  lines.push(`updated: ${todayISO()}`);
   lines.push(`order: ${order}`, '---', '', body.trim(), '');
   return lines.join('\n');
 }
@@ -74,13 +80,21 @@ const DEV_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 function assertLocalRequest(req) {
   const origin = req.headers.origin;
   if (origin && origin !== 'null') {
+    let hostname = '';
     let host = '';
     try {
-      host = new URL(origin).hostname;
+      const parsed = new URL(origin);
+      hostname = parsed.hostname;
+      host = parsed.host;
     } catch {
-      host = '';
+      hostname = '';
     }
-    if (!DEV_HOSTS.has(host)) throw badRequest('Cross-origin writes are not allowed.', 403);
+
+    // Loopback, or the same host the request was addressed to (LAN dev).
+    const sameHost = host !== '' && host === String(req.headers.host ?? '');
+    if (!DEV_HOSTS.has(hostname) && !sameHost) {
+      throw badRequest('Cross-origin writes are not allowed.', 403);
+    }
   }
 
   const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
@@ -185,11 +199,14 @@ export default function wikiEditor() {
 
                       const title = String(payload.title ?? '').trim();
                       const requested = String(payload.slug ?? '').trim();
-                      const slug = slugify(requested || title);
+                      const segments = requested.split('/').filter(Boolean);
+                      const nested =
+                        segments.length > 1 && segments.every((part) => SLUG_PATTERN.test(part));
+                      const slug = nested ? segments.join('/') : slugify(requested || title);
                       const subject = String(payload.subject ?? '').trim();
 
                       if (!title) throw badRequest('A title is required.');
-                      if ((requested && !SLUG_PATTERN.test(requested)) || !SLUG_PATTERN.test(slug)) {
+                      if (!nested && ((requested && !SLUG_PATTERN.test(requested)) || !SLUG_PATTERN.test(slug))) {
                         throw badRequest('The slug may only use lowercase letters, numbers and hyphens.');
                       }
                       if (subject) {
@@ -228,7 +245,7 @@ export default function wikiEditor() {
                         throw badRequest('A page with that slug already exists. Open it and use Edit instead.', 409);
                       }
 
-                      await fs.mkdir(directory, { recursive: true });
+                      await fs.mkdir(path.dirname(file), { recursive: true });
                       await fs.writeFile(
                         file,
                         toMarkdown({

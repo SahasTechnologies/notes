@@ -19,6 +19,22 @@ export function slugify(input: string): string {
     .slice(0, 80);
 }
 
+/** Turn a path-like slug such as "biology/cells" into safe segments. */
+export function slugifyPath(input: string): string {
+  return input
+    .split('/')
+    .map((segment) => slugify(segment))
+    .filter(Boolean)
+    .join('/');
+}
+
+/** Today's date on the local calendar, as YYYY-MM-DD. */
+export function todayISO(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /** Strip a leading YAML frontmatter block, leaving the Markdown body. */
 export function splitFrontmatter(source: string): { body: string } {
   const match = /^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/.exec(source);
@@ -44,7 +60,7 @@ export function buildMarkdown(input: WikiPageInput): string {
   }
 
   if (input.subject) lines.push(`subject: ${yamlString(input.subject)}`);
-  lines.push(`updated: ${input.updated ?? new Date().toISOString().slice(0, 10)}`);
+  lines.push(`updated: ${input.updated ?? todayISO()}`);
   if (input.order !== undefined) lines.push(`order: ${input.order}`);
   lines.push('---', '', input.body.trim(), '');
 

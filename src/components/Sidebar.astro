@@ -15,7 +15,7 @@ const loose = pages.filter((page) => !subjects.some((subject) => subject.id === 
 const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id);
 ---
 
-<aside class="sidebar" id="sidebar">
+<aside class="sidebar" id="sidebar" tabindex="-1">
   <a class="brand" href="/">
     <span class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
@@ -107,7 +107,10 @@ const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id)
     <ul class="subject-list">
       {
         pages.map((page) => (
-          <li data-search-row data-search={`${page.title} ${page.description} ${page.tags.join(' ')}`.toLowerCase()}>
+          <li
+            data-search-row
+            data-search={`${page.title} ${page.description} ${page.tags.join(' ')} ${subjectOf(page.subject)?.name ?? ''}`.toLowerCase()}
+          >
             <a class="result-row" href={`/wiki/${page.id}`}>
               <span
                 class="subject-dot"

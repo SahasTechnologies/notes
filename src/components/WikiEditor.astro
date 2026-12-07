@@ -131,7 +131,7 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
 
 <script>
   import { Marked } from 'marked';
-  import { buildMarkdown, slugify } from '../lib/markdown';
+  import { buildMarkdown, slugify, slugifyPath } from '../lib/markdown';
 
   const root = document.querySelector<HTMLElement>('[data-editor]');
   const form = root?.querySelector<HTMLFormElement>('[data-editor-form]');
@@ -183,7 +183,7 @@ const cancelHref = mode === 'edit' && slug ? `/wiki/${slug}` : '/';
 
     const fields = () => ({
       title: titleInput.value.trim(),
-      slug: slugify(slugInput.value || titleInput.value),
+      slug: slugifyPath(slugInput.value || titleInput.value),
       description: descriptionInput?.value.trim() ?? '',
       tags: (tagsInput?.value ?? '')
         .split(',')

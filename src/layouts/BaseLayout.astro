@@ -66,12 +66,18 @@ const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
 
     <script>
       const root = document.documentElement;
+      const sidebar = document.querySelector<HTMLElement>('#sidebar');
       const openButton = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');
       const closeTargets = document.querySelectorAll('[data-nav-close], .sidebar a');
 
       const setNav = (open: boolean) => {
+        const wasOpen = root.classList.contains('nav-open');
         root.classList.toggle('nav-open', open);
         openButton?.setAttribute('aria-expanded', String(open));
+
+        // Keep the drawer keyboard-usable: focus moves in on open, back on close.
+        if (open && !wasOpen) sidebar?.focus();
+        else if (!open && wasOpen) openButton?.focus();
       };
 
       openButton?.addEventListener('click', () => setNav(!root.classList.contains('nav-open')));
