@@ -66,6 +66,8 @@ if (article) {
       replacement: (_content, node) => {
         const pre = node as HTMLElement;
         const text = codeBlockText(pre).replace(/\n+$/, '');
+        // An empty block is a placeholder while editing, not content.
+        if (!text.trim()) return '';
         const language = (pre.getAttribute('data-language') || '').replace(/^plaintext$/i, '');
         return `\n\n\`\`\`${language}\n${text}\n\`\`\`\n\n`;
       },
@@ -425,6 +427,30 @@ if (article) {
       }
     };
 
+    const discardCommand = () => {
+      const caret = caretRange();
+      const anchor = slashAnchor;
+
+      if (caret && anchor?.node.isConnected) {
+        try {
+          const range = document.createRange();
+          range.setStart(anchor.node, anchor.offset);
+          range.setEnd(caret.startContainer, caret.startOffset);
+          range.deleteContents();
+
+          const after = range.cloneRange();
+          after.collapse(true);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(after);
+        } catch {
+          // The caret moved out from under the command; just close.
+        }
+      }
+
+      closeSlash();
+    };
+
     const updateSlash = () => {
       const caret = caretRange();
       if (!caret || !slashAnchor) {
@@ -638,8 +664,9 @@ if (article) {
         }
 
         if (event.key === 'Escape') {
+          // Escape cancels the command rather than leaving "/head" in the page.
           event.preventDefault();
-          closeSlash();
+          discardCommand();
           return;
         }
       }
