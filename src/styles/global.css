@@ -896,21 +896,29 @@ pre {
 
 /* Inline editing ---------------------------------------------------------- */
 
-.note [contenteditable='true'] {
-  outline: none;
+.note-title[contenteditable='true'],
+.note-desc--editable {
   border-radius: 4px;
   transition: background 0.12s ease;
 }
 
-.note [contenteditable='true']:hover {
+.note-title[contenteditable='true']:hover,
+.note-desc--editable:hover {
   background: var(--hover);
 }
 
-.note [contenteditable='true']:focus,
-.note [contenteditable='true']:focus-visible {
+.note-title[contenteditable='true']:focus,
+.note-title[contenteditable='true']:focus-visible,
+.note-desc--editable:focus,
+.note-desc--editable:focus-visible {
   background: transparent;
   outline: 2px solid rgba(139, 132, 224, 0.32);
   outline-offset: 3px;
+}
+
+/* The body is edited like a document, without a field's chrome. */
+.prose[contenteditable='true'] {
+  outline: none;
 }
 
 .note-title[contenteditable='true'] {
@@ -938,7 +946,8 @@ pre {
   pointer-events: none;
 }
 
-.prose[contenteditable='true'] > p:empty::before {
+.prose[contenteditable='true'] > p:empty::before,
+.prose[contenteditable='true'] > p:has(> br:only-child)::before {
   content: "Type '/' for blocks";
   color: var(--faint);
   pointer-events: none;

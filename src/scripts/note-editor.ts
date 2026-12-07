@@ -224,6 +224,18 @@ if (article) {
 
     type BlockId = 'text' | 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'quote' | 'code' | 'divider';
 
+    const ALIASES: Record<BlockId, string> = {
+      text: 'paragraph',
+      h1: 'h1 title',
+      h2: 'h2 subtitle',
+      h3: 'h3 subtitle',
+      ul: 'ul bullet list',
+      ol: 'ol numbered list',
+      quote: 'blockquote citation',
+      code: 'snippet pre mono',
+      divider: 'hr rule separator',
+    };
+
     const BLOCKS: { id: BlockId; title: string; hint: string; icon: IconNode }[] = [
       { id: 'text', title: 'Text', hint: 'Just start writing with plain text.', icon: Type },
       { id: 'h1', title: 'Heading 1', hint: 'Big section heading.', icon: Heading1 },
@@ -259,7 +271,8 @@ if (article) {
       item.type = 'button';
       item.className = 'slash-item';
       item.dataset.block = block.id;
-      item.dataset.keywords = `${block.title} ${block.hint} ${block.id}`.toLowerCase();
+      item.id = `slash-block-${block.id}`;
+      item.dataset.keywords = `${block.title} ${ALIASES[block.id]}`.toLowerCase();
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', 'false');
 
@@ -315,6 +328,7 @@ if (article) {
       });
 
       const active = visible[slashIndex];
+      if (active) menu.setAttribute('aria-activedescendant', active.id);
       if (active) {
         const menuRect = menu.getBoundingClientRect();
         const itemRect = active.getBoundingClientRect();
@@ -353,18 +367,26 @@ if (article) {
     };
 
     const positionMenu = () => {
-      const rect = caretRect();
+      let rect = caretRect();
       if (!rect) return;
+
+      // A caret below the fold (or above it) would otherwise anchor the menu
+      // off-screen, so bring the line into view first and measure again.
+      if (rect.top < 8 || rect.bottom > window.innerHeight - 8) {
+        blockOf(window.getSelection()?.anchorNode ?? null)?.scrollIntoView({ block: 'nearest' });
+        rect = caretRect() ?? rect;
+      }
 
       const width = menu.offsetWidth || 288;
       const height = menu.offsetHeight || 320;
-      let left = Math.min(rect.left, window.innerWidth - width - 12);
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
       let top = rect.bottom + 8;
 
-      if (top + height > window.innerHeight - 12) top = Math.max(12, rect.top - height - 8);
+      if (top + height > window.innerHeight - 12) top = rect.top - height - 8;
+      top = Math.max(12, Math.min(top, window.innerHeight - height - 12));
 
-      menu.style.left = `${Math.max(12, left)}px`;
-      menu.style.top = `${Math.max(12, top)}px`;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
     };
 
     const closeSlash = () => {
@@ -434,17 +456,35 @@ if (article) {
       const command = remove.toString();
       remove.deleteContents();
 
-      const onlyCommand = textBefore === command.trim();
-      const target = onlyCommand ? current : topLevel(current);
+      let onlyCommand = textBefore === command.trim();
+      let target: HTMLElement | null = onlyCommand ? current : topLevel(current);
 
       if (onlyCommand && current) current.textContent = '';
 
-      // A slash command inside an existing list item just continues that list.
-      if (current?.tagName === 'LI' && (id === 'ul' || id === 'ol')) {
-        closeSlash();
-        placeCaret(current);
-        schedule();
-        return;
+      if (current?.tagName === 'LI') {
+        // A slash command inside a list item continues that list.
+        if (id === 'ul' || id === 'ol') {
+          closeSlash();
+          placeCaret(current);
+          schedule();
+          return;
+        }
+
+        // Headings, quotes, code and dividers are not valid inside a <ul>, so
+        // lift the block out: replace a list that only held this item, or put
+        // the block after a list that still has content.
+        const list = current.parentElement;
+        if (list && (list.tagName === 'UL' || list.tagName === 'OL')) {
+          if (!(current.textContent ?? '').trim()) current.remove();
+
+          if (list.children.length === 0) {
+            target = list;
+            onlyCommand = true;
+          } else {
+            target = topLevel(list) ?? list;
+            onlyCommand = false;
+          }
+        }
       }
 
       const nodes: HTMLElement[] = [];
@@ -519,7 +559,10 @@ if (article) {
       if (id) insertBlock(id);
     };
 
-    menu.addEventListener('mousedown', (event) => event.preventDefault());
+    menu.addEventListener('mousedown', (event) => {
+      // Let a drag on the panel's own scrollbar through.
+      if (event.target !== menu) event.preventDefault();
+    });
 
     menu.addEventListener('click', (event) => {
       const item = (event.target as HTMLElement).closest<HTMLElement>('[data-block]');
@@ -571,6 +614,12 @@ if (article) {
         }
 
         if (event.key === 'Enter' || event.key === 'Tab') {
+          // With nothing to choose, fall through to a normal newline.
+          if (visibleItems().length === 0) {
+            closeSlash();
+            return;
+          }
+
           event.preventDefault();
           chooseActive();
           return;
@@ -592,13 +641,32 @@ if (article) {
         }
       }
 
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && /^[bi]$/i.test(event.key)) {
+        event.preventDefault();
+        document.execCommand(event.key.toLowerCase() === 'b' ? 'bold' : 'italic');
+        schedule();
+        return;
+      }
+
       if (event.key === 'Enter' && !event.shiftKey) {
-        const block = blockOf(window.getSelection()?.anchorNode ?? null);
-        if (block && /^H[1-6]$/.test(block.tagName)) {
+        const selection = window.getSelection();
+        const block = blockOf(selection?.anchorNode ?? null);
+
+        if (block && /^H[1-6]$/.test(block.tagName) && selection && selection.rangeCount > 0) {
+          // Enter splits a heading, as it does in Notion, instead of leaving
+          // the rest of the line trapped in the heading.
           event.preventDefault();
-          const paragraph = emptyParagraph();
+          const range = selection.getRangeAt(0);
+          const tail = document.createRange();
+          tail.selectNodeContents(block);
+          tail.setStart(range.endContainer, range.endOffset);
+
+          const paragraph = document.createElement('p');
+          paragraph.appendChild(tail.extractContents());
+          if (!paragraph.textContent) paragraph.appendChild(document.createElement('br'));
+
           block.after(paragraph);
-          placeCaret(paragraph);
+          placeCaret(paragraph, true);
           schedule();
         }
       }
@@ -648,6 +716,7 @@ if (article) {
       const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
       let top = rect.top - height - 8;
       if (top < 8) top = rect.bottom + 8;
+      top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
 
       bubble.style.left = `${left}px`;
       bubble.style.top = `${top}px`;
