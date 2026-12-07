@@ -109,6 +109,7 @@ src/
 
 ## Deploying
 
-`bun run build` produces a static site in `dist/`. The live copy is on Cloudflare Pages at
-<https://notes.shimpi.dev>. Add `DATABASE_URL` in the Pages project settings to activate the
-read-only `/api/notes` endpoint; note editing remains local.
+`bun run build` produces a static site in `dist/`. The source is
+[`SahasTechnologies/notes`](https://github.com/SahasTechnologies/notes); pushes to `main` build on
+Cloudflare Pages at <https://notes.shimpi.dev>. Add `DATABASE_URL` in the Pages project settings to
+activate the read-only `/api/notes` endpoint; note editing remains local.
