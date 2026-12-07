@@ -58,6 +58,7 @@ const setup = (root: Picker) => {
     committed = normalizeIconName(name);
     paint();
     close();
+    trigger.focus();
     hidden.dispatchEvent(new Event('change', { bubbles: true }));
   };
 

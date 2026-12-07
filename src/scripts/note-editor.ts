@@ -26,6 +26,9 @@ import { gfm } from 'turndown-plugin-gfm';
 import hljsTheme from 'highlight.js/styles/vs.css?raw';
 
 export function initNoteEditor(article: HTMLElement) {
+  // Everything that can change the note checks this, so the read-only view is
+  // genuinely read-only once Done is pressed.
+  const isEditing = () => article.dataset.editable === 'true';
   // highlight.js ships a Visual Studio palette rather than VS Code's Light+,
   // so the tokens that differ are corrected to the Shiki theme used for the
   // server-rendered blocks.
@@ -269,6 +272,7 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     const schedule = () => {
+      if (!isEditing()) return;
       dirty = true;
       window.clearTimeout(timer);
       if (!slashOpen && !slashPending) timer = window.setTimeout(() => void save(), 800);
@@ -482,6 +486,11 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     const updateChip = () => {
+      if (!isEditing()) {
+        chip.hidden = true;
+        chipPre = null;
+        return;
+      }
       if (chipLocked) return;
 
       const pre = preAtCaret();
@@ -506,6 +515,7 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     const applyLanguage = (language: string) => {
+      if (!isEditing()) return;
       const pre = chipPre;
       if (!pre) return;
 
@@ -621,14 +631,19 @@ export function initNoteEditor(article: HTMLElement) {
     // The rendered page marks task checkboxes disabled since it is read-only;
     // in the editor they are live controls that write [x] back to the file.
     bodyEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {
-      checkbox.disabled = false;
+      checkbox.disabled = !isEditing();
     });
 
     // The serialized HTML turndown reads only carries attributes, so mirror a
     // clicked checkbox onto the checked attribute before the next save.
     bodyEl.addEventListener('change', (event) => {
       const target = event.target;
-      if (target instanceof HTMLInputElement && target.type === 'checkbox' && bodyEl.contains(target)) {
+      if (
+        isEditing() &&
+        target instanceof HTMLInputElement &&
+        target.type === 'checkbox' &&
+        bodyEl.contains(target)
+      ) {
         target.toggleAttribute('checked', target.checked);
         schedule();
       }
@@ -1174,6 +1189,7 @@ export function initNoteEditor(article: HTMLElement) {
     /* -- typing in the body ----------------------------------------------- */
 
     bodyEl.addEventListener('keydown', (event) => {
+      if (!isEditing()) return;
       // An IME's Enter or "/" belongs to the composition, not the editor.
       if (event.isComposing || event.keyCode === 229) return;
 
@@ -1270,6 +1286,10 @@ export function initNoteEditor(article: HTMLElement) {
 
     const updateBubble = () => {
       if (!bubble) return;
+      if (!isEditing()) {
+        bubble.hidden = true;
+        return;
+      }
 
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
@@ -1303,6 +1323,7 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     const wrapCode = () => {
+      if (!isEditing()) return;
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
 
@@ -1322,6 +1343,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     bubble?.querySelectorAll<HTMLButtonElement>('[data-command]').forEach((button) => {
       button.addEventListener('click', () => {
+        if (!isEditing()) return;
         const command = button.dataset.command;
         bodyEl.focus();
 
@@ -1366,6 +1388,17 @@ export function initNoteEditor(article: HTMLElement) {
 
     // Pressing Done stops editing; save what is pending and put the editing UI
     // away without touching the content.
+    article.addEventListener('note:editable', (event) => {
+      const editing = Boolean((event as CustomEvent<boolean>).detail);
+      bodyEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {
+        checkbox.disabled = !editing;
+      });
+      if (!editing) {
+        chip.hidden = true;
+        if (bubble) bubble.hidden = true;
+      }
+    });
+
     window.addEventListener('note:flush', () => {
       chip.hidden = true;
       if (bubble) bubble.hidden = true;

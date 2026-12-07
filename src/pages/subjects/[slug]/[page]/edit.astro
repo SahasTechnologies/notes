@@ -22,8 +22,6 @@ interface Props {
 }
 
 const { subpage } = Astro.props;
-const subjects = await getSubjects();
-const subject = subjects.find((entry) => entry.id === subpage.subject);
 ---
 
 <BaseLayout

@@ -193,6 +193,7 @@ const canEdit = import.meta.env.DEV;
     if (label) label.textContent = editing ? 'Done' : 'Edit';
     button.setAttribute('aria-pressed', String(editing));
     button.title = editing ? 'Finish editing' : 'Edit this note';
+    article.dispatchEvent(new CustomEvent('note:editable', { detail: editing, bubbles: true }));
   };
 
   const setEditing = async (editing: boolean) => {
