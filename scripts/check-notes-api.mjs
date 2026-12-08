@@ -10,7 +10,10 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const response = await onRequestGet({ env: { DATABASE_URL: databaseUrl } });
+const response = await onRequestGet({
+  request: new Request('https://notes.local/api/notes'),
+  env: { DATABASE_URL: databaseUrl },
+});
 const result = await response.json();
 
 console.log(

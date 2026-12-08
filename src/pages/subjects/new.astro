@@ -101,10 +101,18 @@ import { COLOR_KEYS, colorFor } from '../../lib/palette';
 
       setStatus('Created. Publishing…', 'ok');
       const target = `/subjects/${result.id}`;
+      let live = false;
       for (let attempt = 0; attempt < 120; attempt += 1) {
         const check = await fetch(target, { method: 'GET' });
-        if (check.ok) break;
+        if (check.ok) {
+          live = true;
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (!live) {
+        setStatus('Saved, but the new subject is not live yet. Check the deploy hook and try again.', 'warn');
+        return;
       }
       window.location.assign(target);
     } catch (error) {

@@ -225,6 +225,8 @@ const updated = note.updated;
       };
       const note = data.note;
       if (!note) return;
+      // The reader may have opened the editor while this request was in flight.
+      if (article.dataset.editable === 'true') return;
 
       const suffix = document.title.includes(' · ')
         ? document.title.slice(document.title.lastIndexOf(' · '))

@@ -217,6 +217,14 @@ export function initNoteEditor(article: HTMLElement) {
         const words = body.split(/\s+/).filter(Boolean).length;
         if (readingEl) readingEl.textContent = readingTime(words);
         if (breadcrumbTitle) breadcrumbTitle.textContent = payload.title;
+
+        const suffix = document.title.includes(' · ')
+          ? document.title.slice(document.title.lastIndexOf(' · '))
+          : ' · notes';
+        document.title = `${payload.title}${suffix}`;
+        document.querySelectorAll<HTMLElement>(`a[href="/wiki/${slug}"] .subpage-title`).forEach((element) => {
+          element.textContent = payload.title;
+        });
         if (updatedEl && result.updated) {
           const date = new Date(`${result.updated}T00:00:00Z`);
           updatedEl.textContent = `Updated ${date.toLocaleDateString('en-AU', {

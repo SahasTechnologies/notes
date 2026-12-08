@@ -54,9 +54,10 @@ To make that automatic, create a deploy hook in Cloudflare Pages:
 3. Add the same name locally to `.env.local` if you want dev writes to trigger
    a build too.
 
-With the hook set, creating a subject, page or note triggers a build; the form
-polls for the new route and opens it when the build finishes. Without it, the
-data is safely in Neon and appears on the next deployment.
+With the hook set, creating a subject, page or note triggers a build; the create
+form polls for the new route and opens it when the build finishes. The subject
+and page edit forms show a saved-but-pending message instead. Without a hook,
+the data is safely in Neon and appears on the next deployment.
 
 ## API
 

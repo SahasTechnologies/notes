@@ -271,10 +271,18 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : su
         }
 
         setStatus('Saved. Opening the note…', 'ok');
+        let live = false;
         for (let attempt = 0; attempt < 90; attempt += 1) {
           const check = await fetch(target, { method: 'GET' });
-          if (check.ok) break;
+          if (check.ok) {
+            live = true;
+            break;
+          }
           await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        if (!live) {
+          setStatus('Saved, but the new note is not live yet. Check the deploy hook and try again.', 'warn');
+          return;
         }
         window.location.assign(target);
       } catch (error) {
