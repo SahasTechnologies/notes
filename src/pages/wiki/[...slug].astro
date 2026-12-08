@@ -1,53 +1,52 @@
 ---
-import { getCollection, render } from 'astro:content';
 import { Bold, Code, Italic, Pencil } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { editNoteUrl } from '../../lib/github';
+import { renderMarkdown } from '../../integrations/markdown-render.mjs';
 import { getSubjects } from '../../lib/subjects';
 import { getSubpages } from '../../lib/subpages';
-import { formatDate, isPublishedNote, readingTime } from '../../lib/wiki';
+import { formatDate, getWikiPages, readingTime, type WikiPage } from '../../lib/wiki';
 
 export async function getStaticPaths() {
-  const entries = await getCollection('wiki', ({ data }) => !data.draft);
+  const notes = await getWikiPages();
 
-  return entries.filter((entry) => isPublishedNote(entry.id)).map((entry) => ({
-    params: { slug: entry.id },
-    props: { entry },
+  return notes.map((note) => ({
+    params: { slug: note.id },
+    props: { note },
   }));
 }
 
-const { entry } = Astro.props;
+interface Props {
+  note: WikiPage;
+}
+
+const { note } = Astro.props;
 const [subjects, subpages] = await Promise.all([getSubjects(), getSubpages()]);
 
 // Keep only relations that still exist. A deleted page must not be sent back
 // to the save API, which would reject every autosave for this note.
-const pageEntry = subpages.find((item) => item.id === entry.data.page);
+const pageEntry = subpages.find((item) => item.id === note.page);
 const pageSubject = pageEntry ? subjects.find((item) => item.id === pageEntry.subject) : undefined;
 const page = pageEntry && pageSubject ? pageEntry : undefined;
-const subject = pageSubject ?? subjects.find((item) => item.id === entry.data.subject);
+const subject = pageSubject ?? subjects.find((item) => item.id === note.subject);
 const pageId = page?.id ?? '';
 const subjectId = subject?.id ?? '';
-const { Content } = await render(entry);
-const updated = entry.data.updated;
-
-// Writing happens against the dev server, which owns the files. A static build
-// is a read-only copy of the same pages.
-const canEdit = import.meta.env.DEV;
+const html = renderMarkdown(note.body);
+const updated = note.updated;
 ---
 
 <BaseLayout
-  title={entry.data.title}
-  description={entry.data.description}
-  current={entry.id}
-  currentPage={entry.data.page}
-  section={entry.data.subject}
+  title={note.title}
+  description={note.description}
+  current={note.id}
+  currentPage={note.page}
+  section={note.subject}
 >
   <article
     class="note"
     data-note
-    data-slug={entry.id}
+    data-slug={note.id}
     data-subject={subjectId}
     data-page={pageId}
     data-editable="false"
@@ -72,20 +71,18 @@ const canEdit = import.meta.env.DEV;
         )
       }
       <span class="breadcrumb-sep" aria-hidden="true">/</span>
-      <span class="breadcrumb-current" data-breadcrumb-title>{entry.data.title}</span>
+      <span class="breadcrumb-current" data-breadcrumb-title>{note.title}</span>
     </nav>
 
     <header class="note-head">
       <div class="note-title-row">
         <span class="note-icon note-icon--large" data-note-icon aria-hidden="true">
-          <Icon name={entry.data.icon} size={26} strokeWidth={1.7} />
+          <Icon name={note.icon} size={26} strokeWidth={1.7} />
         </span>
 
-        {canEdit && (
-          <div class="note-icon-edit">
-            <IconPicker name="note-icon" value={entry.data.icon} label="Note icon" auto={false} class="note-picker" />
-          </div>
-        )}
+        <div class="note-icon-edit">
+          <IconPicker name="note-icon" value={note.icon} label="Note icon" auto={false} class="note-picker" />
+        </div>
 
         <div class="note-title-wrap">
           <h1
@@ -94,58 +91,43 @@ const canEdit = import.meta.env.DEV;
             data-edit-field
             contenteditable="false"
             data-placeholder="Untitled"
-            spellcheck="true">{entry.data.title}</h1>
+            spellcheck="true">{note.title}</h1>
 
         </div>
       </div>
 
       <div class="note-meta">
         <span data-updated>{updated ? `Updated ${formatDate(updated)}` : ''}</span>
-        <span data-reading>{readingTime(entry.body ?? '')}</span>
+        <span data-reading>{readingTime(note.body)}</span>
 
         <span class="save-state" data-status role="status" aria-live="polite"></span>
 
-        {canEdit ? (
-          <button
-            class="btn btn--ghost btn--sm note-edit"
-            type="button"
-            data-edit-toggle
-            aria-pressed="false"
-            title="Edit this note"
-          >
-            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-            <span data-edit-label>Edit</span>
-          </button>
-        ) : (
-          <a
-            class="btn btn--ghost btn--sm note-edit"
-            href={editNoteUrl(entry.id)}
-            target="_blank"
-            rel="noreferrer"
-            title="Edit this note on GitHub"
-          >
-            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-            Edit on GitHub
-          </a>
-        )}
+        <button
+          class="btn btn--ghost btn--sm note-edit"
+          type="button"
+          data-edit-toggle
+          aria-pressed="false"
+          title="Edit this note"
+        >
+          <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+          <span data-edit-label>Edit</span>
+        </button>
       </div>
     </header>
 
-    {canEdit && (
-      <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
-        <button type="button" data-command="bold" title="Bold" aria-label="Bold">
-          <Bold size={14} stroke-width={2.2} aria-hidden="true" />
-        </button>
-        <button type="button" data-command="italic" title="Italic" aria-label="Italic">
-          <Italic size={14} stroke-width={2.2} aria-hidden="true" />
-        </button>
-        <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
-          <Code size={14} stroke-width={2.2} aria-hidden="true" />
-        </button>
-      </div>
-    )}
+    <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
+      <button type="button" data-command="bold" title="Bold" aria-label="Bold">
+        <Bold size={14} stroke-width={2.2} aria-hidden="true" />
+      </button>
+      <button type="button" data-command="italic" title="Italic" aria-label="Italic">
+        <Italic size={14} stroke-width={2.2} aria-hidden="true" />
+      </button>
+      <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
+        <Code size={14} stroke-width={2.2} aria-hidden="true" />
+      </button>
+    </div>
 
-    <div class="prose" data-body data-edit-field contenteditable="false" spellcheck="true"><Content /></div>
+    <div class="prose" data-body data-edit-field contenteditable="false" spellcheck="true" set:html={html}></div>
   </article>
 </BaseLayout>
 
@@ -209,4 +191,56 @@ const canEdit = import.meta.env.DEV;
   button?.addEventListener('click', () => {
     void setEditing(article?.dataset.editable !== 'true');
   });
+
+  // The static page is a snapshot; the database is the live copy. Pull the
+  // current title and body so an edit made on another device appears here
+  // without waiting for a rebuild.
+  const formatUpdated = (value?: string) => {
+    if (!value) return '';
+    return new Intl.DateTimeFormat('en-AU', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${value}T00:00:00Z`));
+  };
+
+  const readingTime = (body: string) => {
+    const words = body.trim().split(/\s+/).filter(Boolean).length;
+    return `${Math.max(1, Math.round(words / 220))} min read`;
+  };
+
+  const refresh = async () => {
+    if (!article || article.dataset.editable === 'true') return;
+    const slug = article.dataset.slug ?? '';
+    if (!slug) return;
+
+    try {
+      const response = await fetch(`/api/notes?slug=${encodeURIComponent(slug)}`, {
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as {
+        note?: { title: string; html: string; body: string; updated?: string };
+      };
+      const note = data.note;
+      if (!note) return;
+
+      const title = article.querySelector<HTMLElement>('[data-title]');
+      if (title && note.title !== title.textContent) title.textContent = note.title;
+
+      const body = article.querySelector<HTMLElement>('[data-body]');
+      if (body && note.html) body.innerHTML = note.html;
+
+      const updated = article.querySelector<HTMLElement>('[data-updated]');
+      if (updated) updated.textContent = note.updated ? `Updated ${formatUpdated(note.updated)}` : '';
+
+      const reading = article.querySelector<HTMLElement>('[data-reading]');
+      if (reading) reading.textContent = readingTime(note.body);
+    } catch {
+      // Offline or a stale deployment: the static copy is still valid.
+    }
+  };
+
+  void refresh();
 </script>

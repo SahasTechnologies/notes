@@ -210,7 +210,6 @@ export function initNoteEditor(article: HTMLElement) {
           ok?: boolean;
           error?: string;
           updated?: string;
-          synced?: boolean | null;
         };
 
         if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save.');
@@ -240,7 +239,7 @@ export function initNoteEditor(article: HTMLElement) {
           iconEl.replaceChildren(clone);
         }
 
-        setStatus(result.synced === false ? 'Saved · Neon offline' : 'Saved', 'saved');
+        setStatus('Saved', 'saved');
       } catch (error) {
         dirty = true;
         setStatus(error instanceof Error ? `Not saved — ${error.message}` : 'Not saved', 'error');

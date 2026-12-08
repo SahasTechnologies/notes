@@ -14,6 +14,10 @@ pnpm-debug.log*
 # environment
 .env
 .env.production
+.dev.vars
+
+# local Wrangler state
+.wrangler/
 
 # os / editor
 .DS_Store

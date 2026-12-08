@@ -2,13 +2,12 @@
 import { Pencil, Plus } from '@lucide/astro';
 import Icon from '../components/Icon.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { editSubjectsUrl } from '../lib/github';
 import { SITE_NAME } from '../lib/site';
 import { getSubjects } from '../lib/subjects';
 import { formatDate, getWikiPages } from '../lib/wiki';
 
 const [subjects, pages] = await Promise.all([getSubjects(), getWikiPages()]);
-const canWrite = import.meta.env.DEV;
+const canWrite = true;
 
 const subjectName = (id?: string) => subjects.find((subject) => subject.id === id)?.name ?? 'Unsorted';
 
@@ -26,14 +25,6 @@ const recent = pages
 >
   <header class="page-head">
     <h1 class="page-title">Subjects</h1>
-    {
-      !canWrite && (
-        <a class="btn btn--ghost btn--sm" href="/new" title="Create a note on GitHub">
-          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-          New note
-        </a>
-      )
-    }
   </header>
 
   <div class="subject-grid">
@@ -72,13 +63,7 @@ const recent = pages
       ))
     }
 
-    <a
-      class="subject-card subject-card--new"
-      href={canWrite ? '/subjects/new' : editSubjectsUrl()}
-      target={canWrite ? undefined : '_blank'}
-      rel={canWrite ? undefined : 'noreferrer'}
-      title={canWrite ? undefined : 'Add a subject in subjects.json on GitHub'}
-    >
+    <a class="subject-card subject-card--new" href="/subjects/new" title="Add a subject">
       <span class="subject-body">
         <span class="subject-card-plus" aria-hidden="true">
           <Plus size={22} stroke-width={1.7} />
@@ -112,7 +97,7 @@ const recent = pages
         </ul>
       ) : (
         <p class="muted">
-          {canWrite ? 'Nothing written yet. Your first page is a couple of clicks away.' : 'No notes yet.'}
+          Your first page is a couple of clicks away.
         </p>
       )
     }

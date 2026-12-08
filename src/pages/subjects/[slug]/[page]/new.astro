@@ -5,7 +5,6 @@ import { getSubjects } from '../../../../lib/subjects';
 import { getSubpages, type Subpage } from '../../../../lib/subpages';
 
 export async function getStaticPaths() {
-  if (!import.meta.env.DEV) return [];
   const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
 
   return subpages

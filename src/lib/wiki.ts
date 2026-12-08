@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { getCollection } from 'astro:content';
+import { listNotes } from '../integrations/neon-store.mjs';
+import { requireDatabase } from './neon';
 
 export type WikiPage = {
   id: string;
@@ -15,64 +15,36 @@ export type WikiPage = {
   icon: string;
   updated?: Date;
   order: number;
+  body: string;
 };
 
-/**
- * The production site is the committed set. `npm run build` also sees local,
- * untracked notes (including a private note), so a Git-based deploy must not
- * publish those by accident when someone builds and uploads `dist` manually.
- * In dev everything stays visible so new notes can be written before a commit.
- */
-let trackedNoteIds: Set<string> | null | undefined;
+let cache: Promise<WikiPage[]> | null = null;
 
-function publishedNoteIds(): Set<string> | null {
-  if (!import.meta.env.PROD) return null;
-  if (trackedNoteIds !== undefined) return trackedNoteIds;
+async function load(): Promise<WikiPage[]> {
+  requireDatabase();
 
-  try {
-    const output = execFileSync(
-      'git',
-      ['-C', process.cwd(), 'ls-files', '-z', '--', 'src/content/wiki'],
-      { encoding: 'utf8', maxBuffer: 4_000_000 },
-    );
-    trackedNoteIds = new Set(
-      output
-        .split('\0')
-        .filter(Boolean)
-        .map((file) => file.replace(/^src\/content\/wiki\//, '').replace(/\.md$/, '')),
-    );
-  } catch {
-    // A build without Git (some CI checkouts) can only contain committed files.
-    trackedNoteIds = null;
-  }
-
-  return trackedNoteIds;
-}
-
-export function isPublishedNote(id: string): boolean {
-  const tracked = publishedNoteIds();
-  return !tracked || tracked.has(id);
-}
-
-/** Every published note, in sidebar order. */
-export async function getWikiPages(): Promise<WikiPage[]> {
-  const entries = await getCollection('wiki', ({ data }) => !data.draft);
-
-  return entries
-    .filter((entry) => isPublishedNote(entry.id))
-    .map((entry) => ({
-      id: entry.id,
-      title: entry.data.title,
-      description: entry.data.description,
-      tags: entry.data.tags,
-      subject: entry.data.subject,
-      page: entry.data.page,
-      section: entry.data.section,
-      icon: entry.data.icon,
-      updated: entry.data.updated,
-      order: entry.data.order,
+  const rows = await listNotes();
+  return rows
+    .map((row) => ({
+      id: row.slug,
+      title: row.title,
+      description: row.description ?? '',
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      subject: row.subject ?? undefined,
+      page: row.page ?? undefined,
+      section: row.section ?? undefined,
+      icon: row.icon || 'FileText',
+      updated: row.updated ? new Date(`${row.updated}T00:00:00Z`) : undefined,
+      order: Number.isFinite(Number(row.sort_order)) ? Number(row.sort_order) : 100,
+      body: row.body ?? '',
     }))
     .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+}
+
+/** Every published note in Neon, in sidebar order. */
+export async function getWikiPages(): Promise<WikiPage[]> {
+  if (!cache || import.meta.env.DEV) cache = load();
+  return cache;
 }
 
 export function formatDate(date?: Date): string {

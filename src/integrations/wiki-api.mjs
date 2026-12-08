@@ -1,0 +1,384 @@
+import {
+  configure,
+  getNote,
+  getPage,
+  getSubject,
+  listNotes,
+  listPages,
+  listSubjects,
+  nextOrder,
+  updateNoteSection,
+  updatePage,
+  updatePageSections,
+  updateSubject,
+  upsertNote,
+  upsertPage,
+  upsertSubject,
+} from './neon-store.mjs';
+
+/**
+ * Public wiki API.
+ *
+ * There is deliberately no login: the notes are public and anyone may edit
+ * them. The browser sends JSON to the same origin; the deployed Cloudflare
+ * Pages Function and the local Astro middleware both call this module, so
+ * there is one write path whether you are on localhost or notes.shimpi.dev.
+ */
+
+const COLORS = new Set([
+  'pink', 'rose', 'red', 'coral', 'orange', 'amber', 'yellow', 'lime',
+  'green', 'mint', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'purple',
+  'slate', 'brown',
+]);
+
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_BODY_BYTES = 1_000_000;
+const MAX_TITLE = 200;
+const MAX_NAME = 80;
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    },
+  });
+
+const bad = (message, status = 400) => json({ error: message }, status);
+
+const string = (value) => String(value ?? '').trim();
+
+const slugify = (value) =>
+  string(value)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+
+const iconName = (value, fallback = 'FileText') => {
+  const raw = string(value);
+  return /^[A-Za-z][A-Za-z0-9]*$/.test(raw) ? raw : fallback;
+};
+
+const tags = (value) => {
+  const list = Array.isArray(value) ? value : String(value ?? '').split(',');
+  return [...new Set(list.map((tag) => string(tag)).filter(Boolean))].slice(0, 30);
+};
+
+const today = () => {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+async function readBody(request) {
+  const contentType = String(request.headers.get('content-type') ?? '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    throw Object.assign(new Error('Send JSON with Content-Type: application/json.'), { status: 415 });
+  }
+
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) {
+    throw Object.assign(new Error('That is too large to save.'), { status: 413 });
+  }
+
+  try {
+    const parsed = JSON.parse(text || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    throw Object.assign(new Error('Invalid JSON body.'), { status: 400 });
+  }
+}
+
+async function publish(env) {
+  const hook = string(env?.DEPLOY_HOOK_URL);
+  if (!hook) return false;
+
+  try {
+    const response = await fetch(hook, { method: 'POST' });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function pageIdFrom(value) {
+  const id = string(value);
+  const segments = id.split('/').filter(Boolean);
+  if (segments.length !== 2 || !segments.every((segment) => SLUG.test(segment))) return '';
+  return segments.join('/');
+}
+
+async function saveNote(payload, env) {
+  const title = string(payload.title).slice(0, MAX_TITLE);
+  if (!title) throw Object.assign(new Error('A title is required.'), { status: 400 });
+
+  const requested = string(payload.slug);
+  const segments = requested.split('/').filter(Boolean);
+  const nested = segments.length > 1 && segments.every((segment) => SLUG.test(segment));
+  const slug = nested ? segments.join('/') : slugify(requested || title);
+
+  if (!nested && (!SLUG.test(slug) || (requested && !SLUG.test(requested)))) {
+    throw Object.assign(
+      new Error('The slug may only use lowercase letters, numbers and hyphens.'),
+      { status: 400 },
+    );
+  }
+
+  const pageId = pageIdFrom(payload.page);
+  let subject = string(payload.subject);
+  if (pageId) {
+    const page = await getPage(pageId);
+    if (!page) throw Object.assign(new Error('That page does not exist yet.'), { status: 400 });
+    subject = page.subject;
+  }
+
+  if (subject) {
+    if (!SLUG.test(subject)) throw Object.assign(new Error('That subject is not valid.'), { status: 400 });
+    const entry = await getSubject(subject);
+    if (!entry) throw Object.assign(new Error('That subject does not exist yet.'), { status: 400 });
+  }
+
+  const existing = await getNote(slug);
+  const overwrite = payload.overwrite === true;
+  if (existing && !overwrite) {
+    throw Object.assign(
+      new Error('A note with that slug already exists. Open it and use Edit instead.'),
+      { status: 409 },
+    );
+  }
+
+  const body = String(payload.body ?? '');
+  if (body.length > MAX_BODY_BYTES) {
+    throw Object.assign(new Error('That note is too large to save.'), { status: 413 });
+  }
+
+  const section = string(payload.section ?? existing?.section ?? '').slice(0, 80);
+  const description =
+    payload.description === undefined
+      ? existing?.description ?? ''
+      : string(payload.description).slice(0, 500);
+  const noteTags =
+    payload.tags === undefined
+      ? Array.isArray(existing?.tags)
+        ? existing.tags
+        : []
+      : tags(payload.tags);
+  const order = existing?.sort_order ?? 100;
+  const updated = today();
+
+  await upsertNote({
+    slug,
+    title,
+    description,
+    tags: noteTags,
+    subject: subject || null,
+    page: pageId || null,
+    section: section || null,
+    icon: iconName(payload.icon, existing?.icon ?? 'FileText'),
+    body,
+    updated,
+    order,
+    draft: Boolean(existing?.draft),
+  });
+
+  const published = existing ? false : await publish(env);
+  return { ok: true, slug, updated, published };
+}
+
+async function createSubject(payload, env) {
+  const name = string(payload.name).slice(0, MAX_NAME);
+  const color = string(payload.color) || 'blue';
+  const icon = iconName(payload.icon, 'BookOpen');
+
+  if (!name) throw Object.assign(new Error('A subject name is required.'), { status: 400 });
+  if (!COLORS.has(color)) throw Object.assign(new Error('Pick one of the subject colours.'), { status: 400 });
+
+  const id = slugify(name);
+  if (!SLUG.test(id)) {
+    throw Object.assign(new Error('That name needs at least one letter or number.'), { status: 400 });
+  }
+  if (id === 'new') {
+    throw Object.assign(new Error('“new” is a reserved subject name.'), { status: 400 });
+  }
+  if (await getSubject(id)) {
+    throw Object.assign(new Error(`A subject called “${name}” already exists.`), { status: 409 });
+  }
+
+  const order = await nextOrder('subjects');
+  await upsertSubject({ id, name, color, icon, order });
+  const published = await publish(env);
+  return { ok: true, id, name, color, icon, published };
+}
+
+async function editSubject(payload, env) {
+  const id = string(payload.id);
+  const name = string(payload.name).slice(0, MAX_NAME);
+  const color = string(payload.color) || 'blue';
+  const icon = iconName(payload.icon, 'BookOpen');
+
+  if (!name) throw Object.assign(new Error('A subject name is required.'), { status: 400 });
+  if (!COLORS.has(color)) throw Object.assign(new Error('Pick one of the subject colours.'), { status: 400 });
+
+  const existing = await getSubject(id);
+  if (!existing) throw Object.assign(new Error('That subject does not exist.'), { status: 404 });
+
+  await updateSubject(id, { name, color, icon });
+  return { ok: true, id, name, color, icon, published: await publish(env) };
+}
+
+async function createPage(payload, env) {
+  const subject = string(payload.subject);
+  const name = string(payload.name).slice(0, MAX_NAME);
+  const icon = iconName(payload.icon, 'FileText');
+
+  if (!name) throw Object.assign(new Error('A page needs a name.'), { status: 400 });
+  if (!slugify(name)) {
+    throw Object.assign(new Error('That name needs at least one letter or number.'), { status: 400 });
+  }
+  if (['new', 'edit'].includes(slugify(name))) {
+    throw Object.assign(new Error('“new” and “edit” are reserved page names.'), { status: 400 });
+  }
+  if (!(await getSubject(subject))) {
+    throw Object.assign(new Error('That subject does not exist yet.'), { status: 400 });
+  }
+
+  const slug = slugify(name);
+  const id = `${subject}/${slug}`;
+  if (await getPage(id)) {
+    throw Object.assign(new Error(`A page called “${name}” already exists here.`), { status: 409 });
+  }
+
+  const order = await nextOrder('pages');
+  await upsertPage({ id, subject, name, icon, sections: [], order });
+  const published = await publish(env);
+  return { ok: true, id, slug, name, icon, published };
+}
+
+async function editPage(payload, env) {
+  const id = pageIdFrom(payload.id);
+  const name = string(payload.name).slice(0, MAX_NAME);
+  const icon = iconName(payload.icon, 'FileText');
+
+  if (!name) throw Object.assign(new Error('A page needs a name.'), { status: 400 });
+  const existing = await getPage(id);
+  if (!existing) throw Object.assign(new Error('That page does not exist.'), { status: 404 });
+
+  await updatePage(id, { name, icon });
+  return { ok: true, id, name, icon, published: await publish(env) };
+}
+
+async function addSection(payload, env) {
+  const pageId = pageIdFrom(payload.pageId);
+  const name = string(payload.name).replace(/\s+/g, ' ').slice(0, MAX_NAME);
+  if (!name) throw Object.assign(new Error('A subheading needs a name.'), { status: 400 });
+
+  const page = await getPage(pageId);
+  if (!page) throw Object.assign(new Error('That page does not exist.'), { status: 404 });
+
+  const sections = page.sections;
+  if (sections.some((section) => section.name.toLowerCase() === name.toLowerCase())) {
+    throw Object.assign(new Error(`“${name}” is already a subheading here.`), { status: 409 });
+  }
+
+  const base = slugify(name) || 'section';
+  let id = base;
+  let suffix = 2;
+  while (sections.some((section) => section.id === id)) {
+    id = `${base}-${suffix}`;
+    suffix += 1;
+  }
+
+  await updatePageSections(pageId, [...sections, { id, name }]);
+  return { ok: true, id, name, published: await publish(env) };
+}
+
+async function moveNote(payload, env) {
+  const slug = string(payload.slug);
+  const pageId = pageIdFrom(payload.pageId);
+  const section = string(payload.section);
+
+  if (!slug || !slug.split('/').every((part) => SLUG.test(part))) {
+    throw Object.assign(new Error('That note slug is not valid.'), { status: 400 });
+  }
+
+  const page = await getPage(pageId);
+  if (!page) throw Object.assign(new Error('That page does not exist.'), { status: 404 });
+  if (section && !page.sections.some((entry) => entry.id === section)) {
+    throw Object.assign(new Error('That subheading does not exist in this page.'), { status: 400 });
+  }
+
+  const note = await getNote(slug);
+  if (!note) throw Object.assign(new Error('That note does not exist.'), { status: 404 });
+  if (note.page !== pageId) {
+    throw Object.assign(new Error('That note is not in this page.'), { status: 409 });
+  }
+
+  await updateNoteSection(slug, section || null);
+  return { ok: true, slug, section, published: await publish(env) };
+}
+
+async function data() {
+  const [subjects, pages, notes] = await Promise.all([
+    listSubjects(),
+    listPages(),
+    listNotes(),
+  ]);
+  return { ok: true, subjects, pages, notes };
+}
+
+export async function handleWikiApi({ request, env, pathname }) {
+  if (!env?.DATABASE_URL) {
+    return json({ error: 'The wiki database is not configured for this deployment.' }, 503);
+  }
+
+  configure(env.DATABASE_URL);
+
+  const path = String(pathname ?? new URL(request.url).pathname).replace(/^\/api\/wiki\/?/, '').replace(/\/$/, '');
+  const method = request.method.toUpperCase();
+
+  try {
+    if (path === 'data' && method === 'GET') {
+      return json(await data());
+    }
+
+    if (method === 'GET') return bad('Method not allowed.', 405);
+
+    if (path === 'save' && method === 'POST') {
+      return json(await saveNote(await readBody(request), env));
+    }
+
+    if (path === 'subject') {
+      if (method === 'POST') return json(await createSubject(await readBody(request), env));
+      if (method === 'PUT') return json(await editSubject(await readBody(request), env));
+      return bad('Method not allowed.', 405);
+    }
+
+    if (path === 'page') {
+      if (method === 'POST') return json(await createPage(await readBody(request), env));
+      if (method === 'PUT') return json(await editPage(await readBody(request), env));
+      return bad('Method not allowed.', 405);
+    }
+
+    if (path === 'section' && method === 'POST') {
+      return json(await addSection(await readBody(request), env));
+    }
+
+    if (path === 'move' && method === 'POST') {
+      return json(await moveNote(await readBody(request), env));
+    }
+
+    if (path === 'publish' && method === 'POST') {
+      return json({ ok: true, published: await publish(env) });
+    }
+
+    return json({ error: 'Not found.' }, 404);
+  } catch (error) {
+    const status = typeof error?.status === 'number' ? error.status : 500;
+    if (status >= 500) console.error('Wiki API failed', error);
+    return json({ error: error?.message ?? 'Could not save that.' }, status);
+  }
+}

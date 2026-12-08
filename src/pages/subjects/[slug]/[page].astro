@@ -22,7 +22,7 @@ interface Props {
 }
 
 const { subpage } = Astro.props;
-const canWrite = import.meta.env.DEV;
+const canWrite = true;
 const subjects = await getSubjects();
 const subject = subjects.find((entry) => entry.id === subpage.subject);
 const notes = subject?.notes.filter((note) => note.page === subpage.id) ?? [];
@@ -31,9 +31,8 @@ const groups = sections.map((section) => ({
   ...section,
   notes: notes.filter((note) => note.section === section.id),
 }));
-// An empty subheading is only useful while writing (it is a drop target);
-// the read-only page shows just the groups that have notes in them.
-const visibleGroups = canWrite ? groups : groups.filter((group) => group.notes.length > 0);
+// Empty subheadings are drop targets while writing, so show them all.
+const visibleGroups = groups;
 const ungrouped = notes.filter((note) => !sections.some((section) => section.id === note.section));
 const label = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`;
 const showGroups = sections.length > 0;
@@ -69,20 +68,16 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
       <h1 class="page-title">{subpage.name}</h1>
       <p class="page-sub">{label}</p>
     </div>
-    {
-      canWrite && (
-        <div class="page-head-actions">
-          <a class="btn btn--ghost btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/edit`}>
-            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-            Edit page
-          </a>
-          <a class="btn btn--primary btn--sm" href={newNoteHref}>
-            <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-            New note
-          </a>
-        </div>
-      )
-    }
+    <div class="page-head-actions">
+      <a class="btn btn--ghost btn--sm" href={`/subjects/${subpage.subject}/${subpage.slug}/edit`}>
+        <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+        Edit page
+      </a>
+      <a class="btn btn--primary btn--sm" href={newNoteHref}>
+        <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+        New note
+      </a>
+    </div>
   </header>
 
   {
@@ -218,7 +213,7 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
     const result = (await response.json().catch(() => ({}))) as {
       ok?: boolean;
       error?: string;
-      synced?: boolean | null;
+      published?: boolean;
     };
     if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save that.');
     return result;
@@ -255,10 +250,25 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
 
     setStatus('Adding…');
     try {
-      await post('/api/wiki/section', { pageId, name });
-      setStatus('Added. Reloading…');
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      window.location.reload();
+      const result = await post('/api/wiki/section', { pageId, name });
+      if (result.published === false) {
+        setStatus('Saved to the wiki. It will appear after the next site publish.');
+        return;
+      }
+
+      setStatus('Added. Publishing…');
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        const data = (await fetch('/api/wiki/data', { cache: 'no-store' }).then((response) =>
+          response.json(),
+        )) as { pages?: Array<{ id: string; sections?: Array<{ name: string }> }> };
+        const page = data.pages?.find((entry) => entry.id === pageId);
+        if (page?.sections?.some((section) => section.name === name)) {
+          window.location.reload();
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      setStatus('Added. Reload once the publish finishes.');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not add that subheading.', true);
     }
@@ -312,9 +322,24 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
       setStatus('Moving…');
       try {
         const result = await post('/api/wiki/move', { slug: dragged, pageId, section: to });
-        setStatus(result.synced === false ? 'Moved · Neon offline' : 'Moved. Reloading…');
-        await new Promise((resolve) => setTimeout(resolve, result.synced === false ? 1600 : 400));
-        window.location.reload();
+        if (result.published === false) {
+          setStatus('Saved to the wiki. It will appear after the next site publish.');
+          return;
+        }
+
+        setStatus('Moved. Publishing…');
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          const data = (await fetch('/api/wiki/data', { cache: 'no-store' }).then((response) =>
+            response.json(),
+          )) as { notes?: Array<{ slug: string; section?: string | null }> };
+          const note = data.notes?.find((entry) => entry.slug === dragged);
+          if ((note?.section ?? '') === to) {
+            window.location.reload();
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        setStatus('Moved. Reload once the publish finishes.');
       } catch (error) {
         setStatus(error instanceof Error ? error.message : 'Could not move that note.', true);
       } finally {

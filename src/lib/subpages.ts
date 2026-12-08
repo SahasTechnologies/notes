@@ -1,4 +1,5 @@
-import rawPages from '../content/pages.json';
+import { listPages } from '../integrations/neon-store.mjs';
+import { requireDatabase } from './neon';
 
 export type SubpageSection = {
   id: string;
@@ -18,56 +19,44 @@ export type Subpage = {
   order: number;
 };
 
-type StoredPage = {
-  id?: unknown;
-  subject?: unknown;
-  name?: unknown;
-  icon?: unknown;
-  sections?: unknown;
-  order?: unknown;
-};
+let cache: Promise<Subpage[]> | null = null;
 
-const toSubpage = (entry: StoredPage): Subpage | null => {
-  const id = typeof entry.id === 'string' ? entry.id.trim() : '';
-  const subject = typeof entry.subject === 'string' ? entry.subject.trim() : '';
-  const name = typeof entry.name === 'string' ? entry.name.trim() : '';
-  if (!id || !subject || !name) return null;
+async function load(): Promise<Subpage[]> {
+  requireDatabase();
 
-  const sections: SubpageSection[] = Array.isArray(entry.sections)
-    ? entry.sections
-        .map((section) => {
-          if (!section || typeof section !== 'object') return null;
-          const id = typeof (section as { id?: unknown }).id === 'string' ? (section as { id: string }).id.trim() : '';
-          const name =
-            typeof (section as { name?: unknown }).name === 'string'
-              ? (section as { name: string }).name.trim()
-              : '';
-          return id && name ? { id, name } : null;
-        })
-        .filter((section): section is SubpageSection => section !== null)
-    : [];
+  const rows = await listPages();
+  return rows
+    .map((row) => {
+      const id = String(row.id ?? '').trim();
+      const subject = String(row.subject ?? '').trim();
+      const name = String(row.name ?? '').trim();
+      if (!id || !subject || !name) return null;
 
-  return {
-    id,
-    subject,
-    slug: id.split('/').slice(1).join('/'),
-    name,
-    icon: typeof entry.icon === 'string' && entry.icon.trim() ? entry.icon.trim() : 'FileText',
-    sections,
-    order: typeof entry.order === 'number' && Number.isFinite(entry.order) ? entry.order : 100,
-  };
-};
-
-// A plain JSON import keeps an empty file as a valid "no pages yet" state,
-// instead of an empty content collection, and Vite reloads it on write.
-const stored = Array.isArray(rawPages) ? (rawPages as unknown as StoredPage[]) : [];
-const pages: Subpage[] = stored
-  .map(toSubpage)
-  .filter((page): page is Subpage => page !== null)
-  .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+      return {
+        id,
+        subject,
+        slug: id.split('/').slice(1).join('/'),
+        name,
+        icon: String(row.icon ?? '').trim() || 'FileText',
+        sections: Array.isArray(row.sections)
+          ? row.sections
+              .map((section) => {
+                if (!section || typeof section !== 'object') return null;
+                const sectionId = String((section as { id?: unknown }).id ?? '').trim();
+                const sectionName = String((section as { name?: unknown }).name ?? '').trim();
+                return sectionId && sectionName ? { id: sectionId, name: sectionName } : null;
+              })
+              .filter((section): section is SubpageSection => section !== null)
+          : [],
+        order: Number.isFinite(Number(row.order)) ? Number(row.order) : 100,
+      };
+    })
+    .filter((page): page is Subpage => page !== null)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+}
 
 /** Every page (subtopic), in display order. */
 export async function getSubpages(): Promise<Subpage[]> {
-  return pages;
+  if (!cache || import.meta.env.DEV) cache = load();
+  return cache;
 }
-

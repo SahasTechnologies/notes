@@ -15,7 +15,7 @@ export async function getStaticPaths() {
 }
 
 const { subject } = Astro.props;
-const canWrite = import.meta.env.DEV;
+const canWrite = true;
 const label = `${subject.count} ${subject.count === 1 ? 'note' : 'notes'}`;
 const pageLabel = `${subject.subpages.length} ${subject.subpages.length === 1 ? 'page' : 'pages'}`;
 const pageIds = new Set(subject.subpages.map((page) => page.id));
@@ -31,13 +31,9 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
       <h1 class="page-title">{subject.name}</h1>
       <p class="page-sub">{label} · {pageLabel}</p>
     </div>
-    <a
-      class={`btn ${canWrite ? 'btn--primary' : 'btn--ghost'} btn--sm page-head-action`}
-      href={canWrite ? `/subjects/${subject.id}/new` : `/new?subject=${subject.id}`}
-      title={canWrite ? undefined : 'Create a note in this subject'}
-    >
+    <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
       <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-      {canWrite ? 'Add page' : 'New note'}
+      Add page
     </a>
   </header>
 
@@ -56,15 +52,7 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                   {page.name}
                 </a>
                 <span class="subpage-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>
-                <a
-                  class="subpage-add"
-                  href={
-                    canWrite
-                      ? `/subjects/${subject.id}/${page.slug}/new`
-                      : `/new?subject=${subject.id}&page=${encodeURIComponent(page.id)}`
-                  }
-                  title={canWrite ? undefined : 'Create a note in this page'}
-                >
+                <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
                   <Plus size={13} stroke-width={2.1} aria-hidden="true" />
                   New note
                 </a>

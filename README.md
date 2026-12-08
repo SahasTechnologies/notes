@@ -1,30 +1,114 @@
 # notes
 
-A light, Notion-style study wiki built with [Astro](https://astro.build). The home screen is a
-grid of coloured subject cards; every note is edited in place. Changes are converted back to
-Markdown and written to the repo, and are mirrored to Postgres on Neon when it is configured.
+A light, Notion-style study wiki built with [Astro](https://astro.build) and
+[Neon](https://neon.tech). The home screen is a grid of coloured subjects; every
+note, subject and page lives in Postgres, and the site is edited in the browser
+without a login.
 
 ```bash
-bun install
-bun run dev      # http://localhost:4321
-bun run build    # static site in dist/
+npm install
+npm run dev      # http://localhost:4321
+npm run build    # static site in dist/
 ```
 
-## Adding subjects, pages and notes
+`.env.local` must contain `DATABASE_URL` (run `neon deploy` to create it). The
+same database is used by the local editor, the build and the deployed API.
 
-- **Add subject** on the home screen, or the **+** beside *Library* in the sidebar.
-- **Add page** inside a subject creates a page (a subtopic such as “Algebra” or “Cells”).
-- **New note** inside a page writes a note there. Notes can also sit directly in a subject.
-- **Edit** on a note turns its title and body into an in-place editor. Type `/` on an empty line
-  for the block menu, and use the floating bar to format a selection. Saves happen about a second
-  after you stop typing, on blur, or with `Ctrl`/`Cmd` + `S`.
-- **Subheadings** group the notes inside a page. Add one with **Add subheading**, then drag a note
-  row into another group to move it. The section is stored in the note's `section` frontmatter.
-- **By hand:** add a Markdown file to `src/content/wiki/`. The file name is the URL:
-  `calculus.md` becomes `/wiki/calculus`.
-- **On the live site:** the editor is local-only, so **Edit on GitHub** opens the note's
-  Markdown in GitHub, **New note** builds a fresh note and hands it to GitHub, and **Add subject**
-  opens `subjects.json`. Commit there and the Pages build updates the site.
+## Editing
+
+The notes are public, so writing is public: there is no account, password or
+GitHub login.
+
+- **Edit** on a note turns its title and body into an in-place editor. Type `/`
+  on an empty line for the block menu, and use the floating bar to format a
+  selection. Saves happen about a second after you stop typing, on blur, or with
+  `Ctrl`/`Cmd` + `S`.
+- **Add subject** on the home screen creates a coloured subject.
+- **Add page** inside a subject creates a subtopic, and **New note** writes a
+  note there. Notes can also sit directly in a subject.
+- **Add subheading** groups notes inside a page; drag a note row into another
+  group to move it.
+
+Every save goes to Neon. There are no note Markdown files in this repository.
+The old files remain in Git history, but the database is now the source of
+truth.
+
+## Publishing
+
+`npm run build` renders the static site from Neon, so a Cloudflare Pages build
+needs `DATABASE_URL` in its build environment.
+
+Note edits are live: a note page asks `/api/notes?slug=…` for the current copy
+and refreshes the article in place. New subjects, pages and notes are saved to
+Neon immediately, but their URLs are new static routes, so they need a Pages
+rebuild.
+
+To make that automatic, create a deploy hook in Cloudflare Pages:
+
+1. Cloudflare dashboard → **Workers & Pages** → **notes** → **Settings** →
+   **Builds & deployments** → **Deploy hooks** → **Add deploy hook** for
+   `main`.
+2. Copy the hook URL and add it to the Pages project as
+   `DEPLOY_HOOK_URL` (Settings → Environment variables → Production).
+3. Add the same name locally to `.env.local` if you want dev writes to trigger
+   a build too.
+
+With the hook set, creating a subject, page or note triggers a build; the form
+polls for the new route and opens it when the build finishes. Without it, the
+data is safely in Neon and appears on the next deployment.
+
+## API
+
+The public API is served by Cloudflare Pages Functions in production and by a
+Vite middleware in `astro dev`. Both call the same handler
+(`src/integrations/wiki-api.mjs`).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/wiki/save` | create/update a note |
+| `POST/PUT /api/wiki/subject` | create/update a subject |
+| `POST/PUT /api/wiki/page` | create/update a page |
+| `POST /api/wiki/section` | add a subheading to a page |
+| `POST /api/wiki/move` | move a note between subheadings |
+| `GET /api/wiki/data` | subjects, pages and notes |
+| `GET /api/notes?slug=…` | one note plus rendered HTML |
+| `POST /api/wiki/publish` | trigger the deploy hook |
+
+The API accepts JSON from the same origin. It is intentionally unauthenticated;
+see below before opening it to a large audience.
+
+## Authentication, if you add it later
+
+Reading is public and should stay that way. Authentication would only gate
+writes. Some options, from lightest to strongest:
+
+1. **Capability links.** Put a long random token in the edit URL
+   (`/wiki/note?edit=<token>`); the API checks it. No accounts, but every link
+   is a password, it is hard to revoke per person, and it leaks through referrers
+   or screenshots.
+2. **Turnstile + moderation.** Keep writes public, add Cloudflare Turnstile to
+   the forms, rate-limit by IP, keep note revisions and an approval queue. Good
+   for a community wiki, but vandalism is still possible until reviewed.
+3. **Sign in with GitHub or Google.** Add an OAuth callback as another Pages
+   Function, store users and roles (`viewer`, `editor`, `owner`) in Neon, and
+   issue a signed, `HttpOnly`, `SameSite=Lax` session cookie. Public pages stay
+   public; only `/api/wiki/*` mutations check for an `editor` session. An
+   allowlist of emails is the simplest version, and the existing GitHub repo
+   already gives you an identity provider.
+4. **Email magic links.** The same session model, with a one-time link sent by
+   Resend/Postmark instead of OAuth. More code, no third-party identity.
+
+The session cookie should be signed with a server secret, never put the
+database URL in the browser, and validate ownership/authorization on the server
+for every mutation. If the wiki remains public-write, at minimum add Turnstile,
+rate limits and a revision history so edits can be reverted.
+
+## Data model
+
+Neon tables: `notes`, `subjects`, `pages` (subheadings live in the page's
+`jsonb` sections column). Notes store Markdown in `body`; the build renders it
+with a small safe-HTML allowlist (so `<kbd>`, callouts and toggles survive) while
+scripts, event handlers and unsafe URLs are removed, because anyone can edit it.
 
 ```md
 ---
@@ -36,85 +120,28 @@ icon: Sigma
 updated: 2026-12-07
 order: 1
 ---
-
-## The big idea
-
-Write here.
 ```
 
-| Field     | Required | Notes                                                    |
-| --------- | -------- | -------------------------------------------------------- |
-| `title`   | Yes      | Note heading and sidebar label.                          |
-| `subject` | No       | `id` from `subjects.json`.                               |
-| `page`    | No       | Page id, e.g. `mathematics/calculus`.                    |
-| `section` | No       | Subheading id inside that page.                          |
-| `icon`    | No       | Any Lucide icon name.                                    |
-| `updated` | No       | Date in the note header.                                 |
-| `order`   | No       | Ordering within a subject or page.                       |
-| `draft`   | No       | `true` keeps the note out of the build.                  |
-
-`description` and `tags` can still exist in old frontmatter; the current UI neither shows nor edits
-them, and an in-place save preserves them.
-
-## How saving works
-
-`src/integrations/wiki-editor.mjs` adds dev-only endpoints to the Astro dev server:
-
-- `POST /api/wiki/save` — writes a note's Markdown and frontmatter, keeping its existing `order`,
-  `description`, `tags`, `section` and other unowned scalar fields.
-- `POST /api/wiki/subject` / `POST /api/wiki/page` — append or update a subject or page.
-- `POST /api/wiki/section` — appends a subheading to a page in `pages.json`.
-- `POST /api/wiki/move` — changes a note's `section` when it is dragged.
-
-They exist only under `astro dev`. The note page checks `import.meta.env.DEV`: in development the
-content is editable and autosaves, and in a static build the same page renders read-only.
-
-### Neon
-
-Notes are mirrored to a `notes` table in Postgres on Neon after a successful local save or section
-move. The local Markdown file stays the source of truth for the static site.
-
-```bash
-neon deploy                     # writes DATABASE_URL to .env.local
-npm run neon:seed               # upload the tracked notes
-npm run neon:status             # row count + most recently synced
-npm run neon:check-api          # exercise functions/api/notes.js
-```
-
-`functions/api/notes.js` is a read-only Pages Function at `/api/notes`. It needs a `DATABASE_URL`
-environment variable on the Cloudflare Pages project (`notes`); without it the endpoint returns 503.
-The production site is still a static read-only copy, so editing from another device is not enabled
-yet. Only tracked notes are seeded, and untracked notes are excluded from `npm run build` so a local
-private note cannot be published by uploading `dist/` by hand.
-
-Run the Cloudflare CLI through npx: `npx wrangler pages secret put DATABASE_URL --project-name notes`.
+`description`, `tags`, `section`, `updated`, `order` and `draft` are optional.
+A `draft` note stays out of the site and the public list.
 
 ## Project structure
 
 ```
-functions/api/notes.js          read-only Neon API for Cloudflare Pages
-scripts/                        Neon seed/status/delete/API proofs
+functions/api/notes.js           read-only notes API + one-note HTML
+functions/api/wiki/[[route]].js  public write API (Pages Function)
+scripts/                         Neon status/API checks
 src/
-  content.config.ts             notes + subjects collections
-  content/wiki/                 the notes (Markdown)
-  content/subjects.json         subjects and their colours
-  content/pages.json            pages and their subheadings
-  components/Sidebar.astro      library, note tree, search
-  components/WikiEditor.astro   the new-note editor
-  integrations/wiki-editor.mjs  dev save/move/section endpoints
-  integrations/neon-store.mjs   Postgres schema and upserts
-  layouts/BaseLayout.astro      framed app shell
-  lib/                          collection queries, palette, frontmatter
-  pages/index.astro             subject grid
-  pages/subjects/               subjects, pages and their notes
-  pages/wiki/[...slug].astro    a note, and its in-place editor
-  scripts/note-editor.ts        inline editing, Markdown round-trip, autosave
-  styles/global.css             the theme
+  integrations/neon-store.mjs    schema and queries
+  integrations/wiki-api.mjs      shared validation and write handlers
+  integrations/wiki-editor.mjs   dev adapter for the same API
+  integrations/markdown-render.mjs safe Markdown renderer
+  components/                    sidebar, icon picker, note editor form
+  layouts/BaseLayout.astro       app shell
+  lib/                           Neon loaders, palette, frontmatter helpers
+  pages/index.astro              subject grid
+  pages/subjects/                subjects, pages, new/edit forms
+  pages/wiki/[...slug].astro     a note and its in-place editor
+  scripts/note-editor.ts         inline editing and autosave
+  styles/global.css              the theme
 ```
-
-## Deploying
-
-`bun run build` produces a static site in `dist/`. The source is
-[`SahasTechnologies/notes`](https://github.com/SahasTechnologies/notes); pushes to `main` build on
-Cloudflare Pages at <https://notes.shimpi.dev>. Add `DATABASE_URL` in the Pages project settings to
-activate the read-only `/api/notes` endpoint; note editing remains local.

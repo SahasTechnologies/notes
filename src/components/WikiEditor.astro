@@ -110,8 +110,8 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
 </div>
 
 <script>
-  import { Marked } from 'marked';
   import { buildMarkdown, slugify, slugifyPath } from '../lib/markdown';
+  import { renderMarkdown } from '../integrations/markdown-render.mjs';
 
   const root = document.querySelector<HTMLElement>('[data-editor]');
   const form = root?.querySelector<HTMLFormElement>('[data-editor-form]');
@@ -128,7 +128,6 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
   const downloadButton = root?.querySelector<HTMLButtonElement>('[data-download]');
 
   if (form && root && titleInput && slugInput && bodyInput && preview && panes && status) {
-    const markdown = new Marked({ gfm: true });
     let slugTouched = slugInput.value.trim().length > 0;
     let dirty = false;
     let timer: number | undefined;
@@ -148,7 +147,7 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
     });
 
     const render = () => {
-      preview.innerHTML = markdown.parse(bodyInput.value) as string;
+      preview.innerHTML = renderMarkdown(bodyInput.value) as string;
       if (count) {
         const words = bodyInput.value.trim().split(/\s+/).filter(Boolean).length;
         count.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
@@ -214,7 +213,7 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
       link.download = `${data.slug || 'untitled'}.md`;
       link.click();
       URL.revokeObjectURL(url);
-      setStatus(`Downloaded ${data.slug || 'untitled'}.md — drop it into src/content/wiki/ to publish it.`, 'ok');
+      setStatus(`Downloaded ${data.slug || 'untitled'}.md.`, 'ok');
     };
 
     downloadButton?.addEventListener('click', download);
@@ -251,7 +250,7 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
           ok?: boolean;
           slug?: string;
           error?: string;
-          synced?: boolean | null;
+          published?: boolean;
         };
 
         if (!response.ok || !result.ok) {
@@ -261,31 +260,25 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
         }
 
         dirty = false;
-        setStatus(
-          result.synced === false ? 'Saved locally; Neon did not receive it. Opening…' : 'Saved. Opening the note…',
-          result.synced === false ? 'warn' : 'ok',
-        );
-
         const target = `/wiki/${result.slug}`;
-        for (let attempt = 0; attempt < 8; attempt += 1) {
+
+        if (result.published === false) {
+          setStatus(
+            'Saved to the wiki. This note will have its own page after the next site publish.',
+            'warn',
+          );
+          return;
+        }
+
+        setStatus('Saved. Opening the note…', 'ok');
+        for (let attempt = 0; attempt < 90; attempt += 1) {
           const check = await fetch(target, { method: 'GET' });
           if (check.ok) break;
-          await new Promise((resolve) => setTimeout(resolve, 250));
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         }
         window.location.assign(target);
       } catch (error) {
-        const statusCode = (error as Error & { status?: number }).status;
-        const offline = statusCode === 404 || statusCode === 405 || error instanceof TypeError;
-
-        if (offline) {
-          setStatus(
-            'No local editor server here, so this cannot be written to disk. Use “Download .md”, then drop the file into src/content/wiki/.',
-            'warn',
-          );
-          downloadButton?.classList.add('is-prompted');
-        } else {
-          setStatus(error instanceof Error ? error.message : 'Could not save the note.', 'error');
-        }
+        setStatus(error instanceof Error ? error.message : 'Could not save the note.', 'error');
       }
     });
 

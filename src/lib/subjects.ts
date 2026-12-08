@@ -1,4 +1,5 @@
-import { getCollection } from 'astro:content';
+import { listSubjects } from '../integrations/neon-store.mjs';
+import { requireDatabase } from './neon';
 import { colorStyle, type SubjectColor } from './palette';
 import { getSubpages, type Subpage } from './subpages';
 import { getWikiPages, type WikiPage } from './wiki';
@@ -18,30 +19,39 @@ export type Subject = {
   style: string;
 };
 
-/** Every subject, with its pages and notes, in display order. */
-export async function getSubjects(): Promise<Subject[]> {
-  const [entries, notes, subpages] = await Promise.all([
-    getCollection('subjects'),
+let cache: Promise<Subject[]> | null = null;
+
+async function load(): Promise<Subject[]> {
+  requireDatabase();
+
+  const [subjects, notes, subpages] = await Promise.all([
+    listSubjects(),
     getWikiPages(),
     getSubpages(),
   ]);
 
-  return entries
-    .map((entry) => {
-      const color = (entry.data.color ?? 'blue') as SubjectColor;
-      const subjectNotes = notes.filter((note) => note.subject === entry.id);
+  return subjects
+    .map((subject) => {
+      const color = (subject.color ?? 'blue') as SubjectColor;
+      const subjectNotes = notes.filter((note) => note.subject === subject.id);
 
       return {
-        id: entry.id,
-        name: entry.data.name,
+        id: subject.id,
+        name: subject.name,
         color,
-        icon: entry.data.icon,
-        order: entry.data.order,
+        icon: subject.icon,
+        order: Number.isFinite(Number(subject.sort_order)) ? Number(subject.sort_order) : 100,
         count: subjectNotes.length,
         notes: subjectNotes,
-        subpages: subpages.filter((page) => page.subject === entry.id),
+        subpages: subpages.filter((page) => page.subject === subject.id),
         style: colorStyle(color),
       };
     })
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+}
+
+/** Every subject, with its pages and notes, in display order. */
+export async function getSubjects(): Promise<Subject[]> {
+  if (!cache || import.meta.env.DEV) cache = load();
+  return cache;
 }
