@@ -70,6 +70,8 @@ const { subject } = Astro.props;
 </BaseLayout>
 
 <script>
+  import { waitForPublishedText } from '../../../scripts/publish-wait';
+
   const form = document.querySelector<HTMLFormElement>('[data-subject-form]');
   const status = document.querySelector<HTMLElement>('[data-status]');
   const subjectId = form?.dataset.subjectId ?? '';
@@ -122,8 +124,14 @@ const { subject } = Astro.props;
         return;
       }
 
-      setStatus('Saved. Opening the subject…', 'ok');
-      window.location.assign(`/subjects/${subjectId}`);
+      const target = `/subjects/${subjectId}`;
+      setStatus('Saved. Waiting for the page to rebuild…', 'ok');
+      if (await waitForPublishedText(target, name)) {
+        window.location.assign(target);
+        return;
+      }
+
+      setStatus('Saved. The site is still building; reload the subject in a moment.', 'warn');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save that change.', 'error');
     }
