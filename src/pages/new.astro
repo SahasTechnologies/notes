@@ -1,0 +1,186 @@
+---
+import { ArrowLeft } from '@lucide/astro';
+import IconPicker from '../components/IconPicker.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getSubpages } from '../lib/subpages';
+import { getSubjects } from '../lib/subjects';
+import { getWikiPages } from '../lib/wiki';
+
+const [subjects, subpages, notes] = await Promise.all([
+  getSubjects(),
+  getSubpages(),
+  getWikiPages(),
+]);
+
+const existingSlugs = notes.map((note) => note.id);
+---
+
+<BaseLayout
+  title="New note"
+  description="Create a note and write it on GitHub."
+  section="home"
+>
+  <div class="subject-form" data-new-note data-existing-slugs={JSON.stringify(existingSlugs)}>
+    <a class="editor-back" href="/">
+      <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
+      All subjects
+    </a>
+
+    <h1 class="page-title">New note</h1>
+    <p class="page-sub">
+      Choose where the note belongs. GitHub opens with the title and frontmatter ready; write the
+      body there and commit, and the site rebuilds.
+    </p>
+
+    <form data-new-note-form novalidate>
+      <label class="field">
+        <span class="field-label">Title</span>
+        <input
+          name="title"
+          type="text"
+          placeholder="Algebra basics"
+          autocomplete="off"
+          required
+        />
+      </label>
+
+      <label class="field">
+        <span class="field-label">Subject</span>
+        <select name="subject" data-subject-select required>
+          {subjects.map((subject) => <option value={subject.id}>{subject.name}</option>)}
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Page <span class="field-hint">(optional)</span></span>
+        <select name="page" data-page-select>
+          <option value="">No page — notes directly in the subject</option>
+          {subpages.map((page) => (
+            <option value={page.id} data-subject={page.subject}>{page.name}</option>
+          ))}
+        </select>
+      </label>
+
+      <div class="field">
+        <span class="field-label">Icon</span>
+        <IconPicker name="icon" value="FileText" label="Note icon" />
+      </div>
+
+      <div class="form-actions">
+        <a class="btn btn--ghost" href="/">Cancel</a>
+        <button class="btn btn--primary" type="submit">Create on GitHub</button>
+      </div>
+
+      <p class="editor-status" data-status role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</BaseLayout>
+
+<script>
+  import { newNoteUrl } from '../lib/github';
+
+  const root = document.querySelector<HTMLElement>('[data-new-note]');
+  const form = root?.querySelector<HTMLFormElement>('[data-new-note-form]');
+  const titleInput = form?.querySelector<HTMLInputElement>('[name="title"]');
+  const subjectSelect = form?.querySelector<HTMLSelectElement>('[name="subject"]');
+  const pageSelect = form?.querySelector<HTMLSelectElement>('[name="page"]');
+  const iconInput = form?.querySelector<HTMLInputElement>('[name="icon"]');
+  const status = root?.querySelector<HTMLElement>('[data-status]');
+
+  let existing = new Set<string>();
+  try {
+    existing = new Set<string>(JSON.parse(root?.dataset.existingSlugs ?? '[]'));
+  } catch {
+    existing = new Set<string>();
+  }
+
+  const filterPages = () => {
+    if (!subjectSelect || !pageSelect) return;
+    const subject = subjectSelect.value;
+
+    for (const option of Array.from(pageSelect.options)) {
+      const owner = option.dataset.subject;
+      const show = !owner || owner === subject;
+      option.hidden = !show;
+      option.disabled = !show;
+    }
+
+    const selected = pageSelect.selectedOptions[0];
+    if (!selected || selected.disabled) pageSelect.value = '';
+  };
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('subject') && subjectSelect) subjectSelect.value = params.get('subject') ?? '';
+  filterPages();
+
+  const requestedPage = params.get('page');
+  if (requestedPage && pageSelect) {
+    const option = Array.from(pageSelect.options).find((item) => item.value === requestedPage);
+    if (option && !option.disabled) pageSelect.value = requestedPage;
+  }
+
+  subjectSelect?.addEventListener('change', filterPages);
+
+  const slugFor = (title: string) => {
+    const base =
+      title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'untitled';
+    let slug = base;
+    let suffix = 2;
+    while (existing.has(slug)) {
+      slug = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    return slug;
+  };
+
+  const todayISO = () => {
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
+
+  form?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!titleInput || !subjectSelect || !pageSelect) return;
+
+    const title = titleInput.value.trim();
+    if (!title) {
+      if (status) status.textContent = 'A title is required.';
+      titleInput.focus();
+      return;
+    }
+    if (!subjectSelect.value) {
+      if (status) status.textContent = 'Choose a subject first.';
+      subjectSelect.focus();
+      return;
+    }
+
+    const url = newNoteUrl({
+      title,
+      subject: subjectSelect.value,
+      page: pageSelect.value || undefined,
+      icon: iconInput?.value ?? 'FileText',
+      slug: slugFor(title),
+      updated: todayISO(),
+    });
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.click();
+
+    if (status) {
+      status.textContent = 'GitHub opened in a new tab — write the body there, then commit. ';
+      const fallback = document.createElement('a');
+      fallback.href = url;
+      fallback.target = '_blank';
+      fallback.rel = 'noreferrer';
+      fallback.textContent = 'Open the editor';
+      status.append(fallback);
+    }
+  });
+</script>

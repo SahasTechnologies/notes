@@ -26,6 +26,14 @@ const recent = pages
 >
   <header class="page-head">
     <h1 class="page-title">Subjects</h1>
+    {
+      !canWrite && (
+        <a class="btn btn--ghost btn--sm" href="/new" title="Create a note on GitHub">
+          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+          New note
+        </a>
+      )
+    }
   </header>
 
   <div class="subject-grid">

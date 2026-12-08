@@ -2,7 +2,6 @@
 import { Plus } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { newNoteUrl } from '../../lib/github';
 import { getSubjects } from '../../lib/subjects';
 import { formatDate } from '../../lib/wiki';
 
@@ -32,25 +31,14 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
       <h1 class="page-title">{subject.name}</h1>
       <p class="page-sub">{label} · {pageLabel}</p>
     </div>
-    {
-      canWrite ? (
-        <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
-          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-          Add page
-        </a>
-      ) : (
-        <a
-          class="btn btn--ghost btn--sm page-head-action"
-          href={newNoteUrl({ subject: subject.id })}
-          target="_blank"
-          rel="noreferrer"
-          title="Create a note in this subject on GitHub"
-        >
-          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-          New note
-        </a>
-      )
-    }
+    <a
+      class={`btn ${canWrite ? 'btn--primary' : 'btn--ghost'} btn--sm page-head-action`}
+      href={canWrite ? `/subjects/${subject.id}/new` : `/new?subject=${subject.id}`}
+      title={canWrite ? undefined : 'Create a note in this subject'}
+    >
+      <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+      {canWrite ? 'Add page' : 'New note'}
+    </a>
   </header>
 
   {
@@ -68,25 +56,18 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                   {page.name}
                 </a>
                 <span class="subpage-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>
-                {
-                  canWrite ? (
-                    <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
-                      <Plus size={13} stroke-width={2.1} aria-hidden="true" />
-                      New note
-                    </a>
-                  ) : (
-                    <a
-                      class="subpage-add"
-                      href={newNoteUrl({ subject: subject.id, page: page.id })}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Create a note in this page on GitHub"
-                    >
-                      <Plus size={13} stroke-width={2.1} aria-hidden="true" />
-                      New note
-                    </a>
-                  )
-                }
+                <a
+                  class="subpage-add"
+                  href={
+                    canWrite
+                      ? `/subjects/${subject.id}/${page.slug}/new`
+                      : `/new?subject=${subject.id}&page=${encodeURIComponent(page.id)}`
+                  }
+                  title={canWrite ? undefined : 'Create a note in this page'}
+                >
+                  <Plus size={13} stroke-width={2.1} aria-hidden="true" />
+                  New note
+                </a>
               </div>
 
               {notes.length > 0 && (

@@ -22,9 +22,9 @@ bun run build    # static site in dist/
   row into another group to move it. The section is stored in the note's `section` frontmatter.
 - **By hand:** add a Markdown file to `src/content/wiki/`. The file name is the URL:
   `calculus.md` becomes `/wiki/calculus`.
-- **On the live site:** the editor is local-only, so **Edit on GitHub**, **New note** and
-  **Add subject** open the same Markdown or JSON in GitHub. Commit there and the Pages build
-  updates the site.
+- **On the live site:** the editor is local-only, so **Edit on GitHub** opens the note's
+  Markdown in GitHub, **New note** builds a fresh note and hands it to GitHub, and **Add subject**
+  opens `subjects.json`. Commit there and the Pages build updates the site.
 
 ```md
 ---
