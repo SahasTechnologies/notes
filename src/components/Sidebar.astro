@@ -19,7 +19,6 @@ interface Props {
 const { subjects, pages, subpages, current, currentPage, section } = Astro.props;
 const subjectOf = (id?: string) => subjects.find((subject) => subject.id === id);
 const subpageOf = (id?: string) => subpages.find((page) => page.id === id);
-const loose = pages.filter((page) => !subjectOf(page.subject));
 const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId);
 ---
 
@@ -109,27 +108,6 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
         ))
       }
     </ul>
-
-    {
-      loose.length > 0 && (
-        <>
-          <p class="nav-label nav-label--spaced">Other notes</p>
-          <ul class="subject-list">
-            {loose.map((page) => (
-              <li>
-                <a
-                  class:list={['subpage', 'subpage--top', { 'is-active': current === page.id }]}
-                  href={`/wiki/${page.id}`}
-                >
-                  <Icon name={page.icon} size={14} />
-                  <span class="subpage-title">{page.title}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </>
-      )
-    }
   </nav>
 
   <div class="search-results" data-results hidden>

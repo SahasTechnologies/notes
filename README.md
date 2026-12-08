@@ -84,6 +84,8 @@ The production site is still a static read-only copy, so editing from another de
 yet. Only tracked notes are seeded, and untracked notes are excluded from `npm run build` so a local
 private note cannot be published by uploading `dist/` by hand.
 
+Run the Cloudflare CLI through npx: `npx wrangler pages secret put DATABASE_URL --project-name notes`.
+
 ## Project structure
 
 ```

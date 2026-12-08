@@ -9,7 +9,7 @@
   {
     "id": "mathematics",
     "name": "Mathematics",
-    "color": "blue",
+    "color": "yellow",
     "icon": "Sigma",
     "order": 2
   },
@@ -65,7 +65,7 @@
   {
     "id": "sahs",
     "name": "sahs",
-    "color": "pink",
+    "color": "slate",
     "icon": "Brain",
     "order": 10
   }
