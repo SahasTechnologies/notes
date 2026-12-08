@@ -74,7 +74,7 @@ const { subject } = Astro.props;
   const status = document.querySelector<HTMLElement>('[data-status]');
   const subjectId = form?.dataset.subjectId ?? '';
 
-  const setStatus = (message: string, tone: '' | 'ok' | 'error' = '') => {
+  const setStatus = (message: string, tone: '' | 'ok' | 'warn' | 'error' = '') => {
     if (!status) return;
     status.textContent = message;
     status.className = tone ? `editor-status is-${tone}` : 'editor-status';
@@ -86,10 +86,15 @@ const { subject } = Astro.props;
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const result = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    const result = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      published?: boolean;
+    };
     if (!response.ok || !result.ok) {
       throw new Error(result.error || 'Could not save that change.');
     }
+    return result;
   };
 
   form?.addEventListener('submit', async (event) => {
@@ -110,7 +115,13 @@ const { subject } = Astro.props;
     setStatus('Saving…');
 
     try {
-      await request('PUT', { id: subjectId, name, color, icon });
+      const result = await request('PUT', { id: subjectId, name, color, icon });
+
+      if (result.published === false) {
+        setStatus('Saved. This change will appear after the next site publish.', 'warn');
+        return;
+      }
+
       setStatus('Saved. Opening the subject…', 'ok');
       window.location.assign(`/subjects/${subjectId}`);
     } catch (error) {

@@ -15,7 +15,6 @@ export async function getStaticPaths() {
 }
 
 const { subject } = Astro.props;
-const canWrite = true;
 const label = `${subject.count} ${subject.count === 1 ? 'note' : 'notes'}`;
 const pageLabel = `${subject.subpages.length} ${subject.subpages.length === 1 ? 'page' : 'pages'}`;
 const pageIds = new Set(subject.subpages.map((page) => page.id));
@@ -31,10 +30,16 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
       <h1 class="page-title">{subject.name}</h1>
       <p class="page-sub">{label} · {pageLabel}</p>
     </div>
-    <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
-      <Plus size={14} stroke-width={2.1} aria-hidden="true" />
-      Add page
-    </a>
+    <div class="page-head-actions">
+      <a class="btn btn--ghost btn--sm" href={`/subjects/${subject.id}/new-note`}>
+        <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+        New note
+      </a>
+      <a class="btn btn--primary btn--sm" href={`/subjects/${subject.id}/new`}>
+        <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+        Add page
+      </a>
+    </div>
   </header>
 
   {

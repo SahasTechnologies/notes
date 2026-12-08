@@ -226,6 +226,18 @@ const updated = note.updated;
       const note = data.note;
       if (!note) return;
 
+      const suffix = document.title.includes(' · ')
+        ? document.title.slice(document.title.lastIndexOf(' · '))
+        : ' · notes';
+      document.title = `${note.title}${suffix}`;
+
+      const breadcrumb = article.querySelector<HTMLElement>('[data-breadcrumb-title]');
+      if (breadcrumb) breadcrumb.textContent = note.title;
+
+      document.querySelectorAll<HTMLElement>(`a[href="/wiki/${slug}"] .subpage-title`).forEach((element) => {
+        element.textContent = note.title;
+      });
+
       const title = article.querySelector<HTMLElement>('[data-title]');
       if (title && note.title !== title.textContent) title.textContent = note.title;
 

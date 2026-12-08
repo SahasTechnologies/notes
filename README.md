@@ -25,7 +25,8 @@ GitHub login.
   `Ctrl`/`Cmd` + `S`.
 - **Add subject** on the home screen creates a coloured subject.
 - **Add page** inside a subject creates a subtopic, and **New note** writes a
-  note there. Notes can also sit directly in a subject.
+  note there. Every subject also has its own **New note** button, so a subject
+  with no pages is not a dead end.
 - **Add subheading** groups notes inside a page; drag a note row into another
   group to move it.
 

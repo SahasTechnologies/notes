@@ -1,0 +1,32 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import WikiEditor from '../../../components/WikiEditor.astro';
+import { getSubjects } from '../../../lib/subjects';
+
+export async function getStaticPaths() {
+  const subjects = await getSubjects();
+
+  return subjects.map((subject) => ({
+    params: { slug: subject.id },
+    props: { subject },
+  }));
+}
+
+const { subject } = Astro.props;
+---
+
+<BaseLayout
+  title={`New note · ${subject.name}`}
+  description={`Write a note in ${subject.name}.`}
+  wide
+  section={subject.id}
+>
+  <WikiEditor
+    mode="new"
+    slug=""
+    title=""
+    body=""
+    icon="FileText"
+    subject={{ id: subject.id, name: subject.name }}
+  />
+</BaseLayout>

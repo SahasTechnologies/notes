@@ -239,7 +239,7 @@ async function createPage(payload, env) {
   if (!slugify(name)) {
     throw Object.assign(new Error('That name needs at least one letter or number.'), { status: 400 });
   }
-  if (['new', 'edit'].includes(slugify(name))) {
+  if (['new', 'edit', 'new-note'].includes(slugify(name))) {
     throw Object.assign(new Error('“new” and “edit” are reserved page names.'), { status: 400 });
   }
   if (!(await getSubject(subject))) {
@@ -379,6 +379,14 @@ export async function handleWikiApi({ request, env, pathname }) {
   } catch (error) {
     const status = typeof error?.status === 'number' ? error.status : 500;
     if (status >= 500) console.error('Wiki API failed', error);
-    return json({ error: error?.message ?? 'Could not save that.' }, status);
+    return json(
+      {
+        error:
+          status >= 500
+            ? 'The wiki could not complete that request. Try again.'
+            : error?.message ?? 'Could not save that.',
+      },
+      status,
+    );
   }
 }

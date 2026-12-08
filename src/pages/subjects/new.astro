@@ -3,8 +3,6 @@ import { ArrowLeft } from '@lucide/astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { COLOR_KEYS, colorFor } from '../../lib/palette';
-
-const canWrite = true;
 ---
 
 <BaseLayout title="New subject" description="Add a subject to the wiki." section="home">
@@ -17,9 +15,7 @@ const canWrite = true;
     <h1 class="page-title">New subject</h1>
     <p class="page-sub">A subject is the coloured folder your notes live in.</p>
 
-    {
-      canWrite ? (
-        <form data-subject-form novalidate>
+    <form data-subject-form novalidate>
       <label class="field">
         <span class="field-label">Name</span>
         <input name="name" type="text" placeholder="Psychology" autocomplete="off" required />
@@ -50,14 +46,7 @@ const canWrite = true;
       </div>
 
       <p class="editor-status" data-status role="status" aria-live="polite"></p>
-        </form>
-      ) : (
-        <div class="empty-state">
-          <p>Creating a subject needs the local editor. The published wiki is read-only until online storage is connected.</p>
-          <a class="btn btn--ghost btn--sm" href="/">All subjects</a>
-        </div>
-      )
-    }
+    </form>
   </div>
 </BaseLayout>
 

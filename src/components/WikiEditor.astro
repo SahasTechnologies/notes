@@ -26,7 +26,7 @@ const {
   subject,
 } = Astro.props;
 
-const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/';
+const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : subject ? `/subjects/${subject.id}` : '/';
 ---
 
 <div
@@ -42,7 +42,7 @@ const cancelHref = page && subject ? `/subjects/${subject.id}/${page.slug}` : '/
     <div class="editor-top">
       <a class="editor-back" href={cancelHref}>
         <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
-        {page ? page.name : 'All subjects'}
+        {page ? page.name : subject ? subject.name : 'All subjects'}
       </a>
       <div class="editor-actions">
         <button class="btn btn--ghost btn--sm" type="button" data-download>Download .md</button>

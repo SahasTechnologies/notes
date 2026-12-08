@@ -164,7 +164,7 @@ export async function listPublishedNotes() {
   await ensureSchema();
   return client`
     SELECT slug, title, description, tags, subject, page, section, icon,
-           body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, synced_at
+           to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, synced_at
     FROM notes
     WHERE draft = false
     ORDER BY updated DESC NULLS LAST, title ASC

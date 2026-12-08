@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
+import { renderMarkdown } from './markdown-render.mjs';
+import { configure, getNote, listPublishedNotes } from './neon-store.mjs';
 import { handleWikiApi } from './wiki-api.mjs';
 
 /**
@@ -63,6 +65,44 @@ export default function wikiEditor() {
                 configureServer(server) {
                   server.middlewares.use(async (req, res, next) => {
                     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+                    // Cloudflare Pages Functions provide /api/notes in production.
+                    // Mirror the same read endpoint here so the note page's live
+                    // refresh also works under `astro dev`.
+                    if (url.pathname === '/api/notes') {
+                      const env = loadEnv('development', root, '');
+                      const databaseUrl = process.env.DATABASE_URL || env.DATABASE_URL || '';
+                      const send = (body, status = 200) => {
+                        res.statusCode = status;
+                        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                        res.setHeader('Cache-Control', 'no-store');
+                        res.end(JSON.stringify(body));
+                      };
+
+                      if (!databaseUrl) {
+                        return send({ error: 'The notes database is not configured for this deployment.' }, 503);
+                      }
+                      if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
+                        return send({ error: 'Method not allowed.' }, 405);
+                      }
+
+                      configure(databaseUrl);
+                      try {
+                        const slug = url.searchParams.get('slug');
+                        if (slug) {
+                          const note = await getNote(slug);
+                          if (!note || note.draft) return send({ error: 'That note does not exist.' }, 404);
+                          return send({ note: { ...note, html: renderMarkdown(note.body) } });
+                        }
+
+                        const notes = await listPublishedNotes();
+                        return send({ notes, count: notes.length });
+                      } catch (error) {
+                        console.error('Notes API failed', error);
+                        return send({ error: 'The notes could not be loaded. Try again.' }, 500);
+                      }
+                    }
+
                     if (!url.pathname.startsWith('/api/wiki/')) return next();
 
                     const env = loadEnv('development', root, '');
