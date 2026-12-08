@@ -4,6 +4,7 @@ import { Bold, Code, Italic, Pencil } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { editNoteUrl } from '../../lib/github';
 import { getSubjects } from '../../lib/subjects';
 import { getSubpages } from '../../lib/subpages';
 import { formatDate, isPublishedNote, readingTime } from '../../lib/wiki';
@@ -104,7 +105,7 @@ const canEdit = import.meta.env.DEV;
 
         <span class="save-state" data-status role="status" aria-live="polite"></span>
 
-        {canEdit && (
+        {canEdit ? (
           <button
             class="btn btn--ghost btn--sm note-edit"
             type="button"
@@ -115,6 +116,17 @@ const canEdit = import.meta.env.DEV;
             <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
             <span data-edit-label>Edit</span>
           </button>
+        ) : (
+          <a
+            class="btn btn--ghost btn--sm note-edit"
+            href={editNoteUrl(entry.id)}
+            target="_blank"
+            rel="noreferrer"
+            title="Edit this note on GitHub"
+          >
+            <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
+            Edit on GitHub
+          </a>
         )}
       </div>
     </header>

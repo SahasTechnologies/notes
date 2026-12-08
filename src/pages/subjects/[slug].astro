@@ -2,6 +2,7 @@
 import { Plus } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { newNoteUrl } from '../../lib/github';
 import { getSubjects } from '../../lib/subjects';
 import { formatDate } from '../../lib/wiki';
 
@@ -32,10 +33,21 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
       <p class="page-sub">{label} · {pageLabel}</p>
     </div>
     {
-      canWrite && (
+      canWrite ? (
         <a class="btn btn--primary btn--sm page-head-action" href={`/subjects/${subject.id}/new`}>
           <Plus size={14} stroke-width={2.1} aria-hidden="true" />
           Add page
+        </a>
+      ) : (
+        <a
+          class="btn btn--ghost btn--sm page-head-action"
+          href={newNoteUrl({ subject: subject.id })}
+          target="_blank"
+          rel="noreferrer"
+          title="Create a note in this subject on GitHub"
+        >
+          <Plus size={14} stroke-width={2.1} aria-hidden="true" />
+          New note
         </a>
       )
     }
@@ -57,8 +69,19 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                 </a>
                 <span class="subpage-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>
                 {
-                  canWrite && (
+                  canWrite ? (
                     <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
+                      <Plus size={13} stroke-width={2.1} aria-hidden="true" />
+                      New note
+                    </a>
+                  ) : (
+                    <a
+                      class="subpage-add"
+                      href={newNoteUrl({ subject: subject.id, page: page.id })}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Create a note in this page on GitHub"
+                    >
                       <Plus size={13} stroke-width={2.1} aria-hidden="true" />
                       New note
                     </a>

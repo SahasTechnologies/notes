@@ -2,6 +2,7 @@
 import { Pencil, Plus } from '@lucide/astro';
 import Icon from '../components/Icon.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { editSubjectsUrl } from '../lib/github';
 import { SITE_NAME } from '../lib/site';
 import { getSubjects } from '../lib/subjects';
 import { formatDate, getWikiPages } from '../lib/wiki';
@@ -63,18 +64,20 @@ const recent = pages
       ))
     }
 
-    {
-      canWrite && (
-        <a class="subject-card subject-card--new" href="/subjects/new">
-          <span class="subject-body">
-            <span class="subject-card-plus" aria-hidden="true">
-              <Plus size={22} stroke-width={1.7} />
-            </span>
-            <span class="subject-card-title">Add subject</span>
-          </span>
-        </a>
-      )
-    }
+    <a
+      class="subject-card subject-card--new"
+      href={canWrite ? '/subjects/new' : editSubjectsUrl()}
+      target={canWrite ? undefined : '_blank'}
+      rel={canWrite ? undefined : 'noreferrer'}
+      title={canWrite ? undefined : 'Add a subject in subjects.json on GitHub'}
+    >
+      <span class="subject-body">
+        <span class="subject-card-plus" aria-hidden="true">
+          <Plus size={22} stroke-width={1.7} />
+        </span>
+        <span class="subject-card-title">Add subject</span>
+      </span>
+    </a>
   </div>
 
   <section class="section">
