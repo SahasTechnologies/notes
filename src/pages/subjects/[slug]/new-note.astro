@@ -1,6 +1,5 @@
 ---
-import BaseLayout from '../../../layouts/BaseLayout.astro';
-import WikiEditor from '../../../components/WikiEditor.astro';
+import NewNote from '../../../components/NewNote.astro';
 import { getSiteData } from '../../../lib/site-data';
 
 const subjectId = String(Astro.params.slug ?? '');
@@ -13,18 +12,4 @@ if (!subject) {
 }
 ---
 
-<BaseLayout
-  title={`New note · ${subject.name}`}
-  description={`Write a note in ${subject.name}.`}
-  wide
-  section={subject.id}
->
-  <WikiEditor
-    mode="new"
-    slug=""
-    title=""
-    body=""
-    icon="FileText"
-    subject={{ id: subject.id, name: subject.name }}
-  />
-</BaseLayout>
+<NewNote subject={subject} />

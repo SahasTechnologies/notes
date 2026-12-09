@@ -1,0 +1,135 @@
+---
+import { ArrowLeft } from '@lucide/astro';
+import IconPicker from './IconPicker.astro';
+
+interface Props {
+  mode: 'new' | 'edit';
+  subject: { id: string; name: string };
+  page?: {
+    id: string;
+    slug: string;
+    name: string;
+    icon: string;
+  };
+}
+
+const { mode, subject, page } = Astro.props;
+const editing = mode === 'edit';
+const cancelHref = editing && page ? `/subjects/${subject.id}/${page.slug}` : `/subjects/${subject.id}`;
+---
+
+<div class="subject-form" data-page-form-root>
+  <a class="editor-back" href={cancelHref}>
+    <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
+    {editing && page ? page.name : subject.name}
+  </a>
+
+  <h1 class="page-title">{editing ? 'Edit page' : 'New page'}</h1>
+  <p class="page-sub">
+    {
+      editing
+        ? 'Rename this page or change its icon. The notes inside it stay where they are.'
+        : `A page is a subtopic of ${subject.name}. Notes are written inside it.`
+    }
+  </p>
+
+  <form
+    data-page-form
+    data-mode={mode}
+    data-subject={subject.id}
+    data-page-id={page?.id ?? ''}
+    data-page-slug={page?.slug ?? ''}
+    novalidate
+  >
+    <label class="field">
+      <span class="field-label">Name</span>
+      <input
+        name="name"
+        type="text"
+        value={page?.name ?? ''}
+        placeholder="Algebra"
+        autocomplete="off"
+        maxlength="80"
+        required
+      />
+    </label>
+
+    <div class="field">
+      <span class="field-label">Icon</span>
+      <IconPicker name="icon" value={page?.icon ?? 'FileText'} label="Page icon" />
+    </div>
+
+    <div class="form-actions">
+      <a class="btn btn--ghost" href={cancelHref}>Cancel</a>
+      <button class="btn btn--primary" type="submit">{editing ? 'Save changes' : 'Create page'}</button>
+    </div>
+
+    <p class="editor-status" data-status role="status" aria-live="polite"></p>
+  </form>
+</div>
+
+<script>
+  import { slugify } from '../lib/markdown';
+
+  const form = document.querySelector<HTMLFormElement>('[data-page-form]');
+  const status = document.querySelector<HTMLElement>('[data-status]');
+  const nameInput = form?.querySelector<HTMLInputElement>('[name="name"]');
+
+  const setStatus = (message: string, tone: '' | 'ok' | 'error' = '') => {
+    if (!status) return;
+    status.textContent = message;
+    status.className = tone ? `editor-status is-${tone}` : 'editor-status';
+  };
+
+  if (form && form.dataset.mode !== 'edit') nameInput?.focus();
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form) return;
+
+    const data = new FormData(form);
+    const name = String(data.get('name') ?? '').trim();
+    const icon = String(data.get('icon') ?? 'FileText');
+    const mode = form.dataset.mode === 'edit' ? 'edit' : 'new';
+    const subject = form.dataset.subject ?? '';
+    const pageId = form.dataset.pageId ?? '';
+    const pageSlug = form.dataset.pageSlug ?? '';
+
+    if (!name) {
+      setStatus('A page needs a name.', 'error');
+      nameInput?.focus();
+      return;
+    }
+
+    setStatus(mode === 'edit' ? 'Saving…' : 'Creating…');
+
+    try {
+      const response = await fetch('/api/wiki/page', {
+        method: mode === 'edit' ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          mode === 'edit' ? { id: pageId, name, icon } : { subject, name, icon },
+        ),
+      });
+      const result = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        id?: string;
+        slug?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'Could not save that page.');
+      }
+
+      setStatus(mode === 'edit' ? 'Saved. Opening the page…' : 'Created. Opening the page…', 'ok');
+      const target =
+        mode === 'edit'
+          ? `/subjects/${subject}/${pageSlug}`
+          : `/subjects/${subject}/${result.slug ?? slugify(name)}`;
+      window.location.assign(target);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save that page.', 'error');
+    }
+  });
+</script>

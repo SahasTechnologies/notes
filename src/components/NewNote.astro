@@ -1,0 +1,118 @@
+---
+import { Bold, Code, Italic } from '@lucide/astro';
+import Icon from './Icon.astro';
+import IconPicker from './IconPicker.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import type { Subject } from '../lib/subjects';
+import type { Subpage } from '../lib/subpages';
+
+interface Props {
+  subject: Subject;
+  page?: Subpage;
+}
+
+const { subject, page } = Astro.props;
+const title = page ? `New note · ${page.name}` : `New note · ${subject.name}`;
+---
+
+<BaseLayout
+  title={title}
+  description={`Write a note in ${page?.name ?? subject.name}.`}
+  wide
+  currentPage={page?.id}
+  section={subject.id}
+>
+  <article
+    class="note"
+    data-note
+    data-new="true"
+    data-slug=""
+    data-subject={subject.id}
+    data-page={page?.id ?? ''}
+    data-editable="true"
+    style={subject.style}
+  >
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href={`/subjects/${subject.id}`}>
+        <span class="subject-dot" style={subject.style} aria-hidden="true" />
+        {subject.name}
+      </a>
+      {
+        page && (
+          <>
+            <span class="breadcrumb-sep" aria-hidden="true">/</span>
+            <a href={`/subjects/${subject.id}/${page.slug}`}>{page.name}</a>
+          </>
+        )
+      }
+      <span class="breadcrumb-sep" aria-hidden="true">/</span>
+      <span class="breadcrumb-current" data-breadcrumb-title>New note</span>
+    </nav>
+
+    <header class="note-head">
+      <div class="note-title-row">
+        <span class="note-icon note-icon--large" data-note-icon aria-hidden="true">
+          <Icon name="FileText" size={26} strokeWidth={1.7} />
+        </span>
+
+        <div class="note-icon-edit">
+          <IconPicker name="note-icon" value="FileText" label="Note icon" auto={false} class="note-picker" />
+        </div>
+
+        <div class="note-title-wrap">
+          <h1
+            class="note-title"
+            data-title
+            data-edit-field
+            contenteditable="true"
+            data-placeholder="Untitled"
+            spellcheck="true"
+          ></h1>
+        </div>
+      </div>
+
+      <div class="note-meta">
+        <span>New note</span>
+        <span class="save-state" data-status role="status" aria-live="polite"></span>
+        <button class="btn btn--primary btn--sm note-edit" type="button" data-save-new>
+          Save note
+        </button>
+      </div>
+    </header>
+
+    <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
+      <button type="button" data-command="bold" title="Bold" aria-label="Bold">
+        <Bold size={14} stroke-width={2.2} aria-hidden="true" />
+      </button>
+      <button type="button" data-command="italic" title="Italic" aria-label="Italic">
+        <Italic size={14} stroke-width={2.2} aria-hidden="true" />
+      </button>
+      <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
+        <Code size={14} stroke-width={2.2} aria-hidden="true" />
+      </button>
+    </div>
+
+    <div
+      class="prose"
+      data-body
+      data-edit-field
+      contenteditable="true"
+      spellcheck="true"
+      data-placeholder="Type &quot;/&quot; for blocks"
+    ></div>
+  </article>
+</BaseLayout>
+
+<script>
+  import { initNoteEditor } from '../scripts/note-editor';
+
+  const article = document.querySelector<HTMLElement>('[data-note][data-new="true"]');
+  if (article) {
+    initNoteEditor(article);
+    article.querySelector<HTMLElement>('[data-title]')?.focus();
+
+    article.querySelector('[data-save-new]')?.addEventListener('click', () => {
+      window.dispatchEvent(new Event('note:flush'));
+    });
+  }
+</script>

@@ -70,7 +70,7 @@ const sanitizeOptions = {
     input: ['type', 'checked', 'disabled'],
   },
   allowedClasses: {
-    div: ['callout'],
+    div: ['callout', 'syllabus-point'],
     code: ['language-*'],
     pre: ['language-*'],
   },

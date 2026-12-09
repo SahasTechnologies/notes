@@ -36,14 +36,6 @@ const recent = pages
             </span>
             <span class="subject-body">
               <span class="subject-card-title">{subject.name}</span>
-              {
-                (subject.count > 0 || subject.subpages.length > 0) && (
-                  <span class="subject-card-meta">
-                    {subject.count} {subject.count === 1 ? 'note' : 'notes'} · {subject.subpages.length}{' '}
-                    {subject.subpages.length === 1 ? 'page' : 'pages'}
-                  </span>
-                )
-              }
             </span>
           </a>
           {

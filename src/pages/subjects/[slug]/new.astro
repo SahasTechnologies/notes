@@ -1,6 +1,5 @@
 ---
-import { ArrowLeft } from '@lucide/astro';
-import IconPicker from '../../../components/IconPicker.astro';
+import PageForm from '../../../components/PageForm.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { getSiteData } from '../../../lib/site-data';
 
@@ -19,88 +18,5 @@ if (!subject) {
   description={`Add a page to ${subject.name}.`}
   section={subject.id}
 >
-  <div class="subject-form" data-page-form-root>
-    <a class="editor-back" href={`/subjects/${subject.id}`}>
-      <ArrowLeft size={14} stroke-width={2} aria-hidden="true" />
-      {subject.name}
-    </a>
-
-    <h1 class="page-title">New page</h1>
-    <p class="page-sub">
-      A page is a subtopic of {subject.name}. Notes are written inside it.
-    </p>
-
-    <form data-page-form data-subject={subject.id} novalidate>
-      <label class="field">
-        <span class="field-label">Name</span>
-        <input name="name" type="text" placeholder="Algebra" autocomplete="off" required />
-      </label>
-
-      <div class="field">
-        <span class="field-label">Icon</span>
-        <IconPicker name="icon" value="FileText" label="Page icon" />
-      </div>
-
-      <div class="form-actions">
-        <a class="btn btn--ghost" href={`/subjects/${subject.id}`}>Cancel</a>
-        <button class="btn btn--primary" type="submit">Create page</button>
-      </div>
-
-      <p class="editor-status" data-status role="status" aria-live="polite"></p>
-    </form>
-  </div>
+  <PageForm mode="new" subject={{ id: subject.id, name: subject.name }} />
 </BaseLayout>
-
-<script>
-  import { slugify } from '../../../lib/markdown';
-
-  const form = document.querySelector<HTMLFormElement>('[data-page-form]');
-  const status = document.querySelector<HTMLElement>('[data-status]');
-  const subject = form?.dataset.subject ?? '';
-
-  const setStatus = (message: string, tone: '' | 'ok' | 'error' = '') => {
-    if (!status) return;
-    status.textContent = message;
-    status.className = tone ? `editor-status is-${tone}` : 'editor-status';
-  };
-
-  form?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (!form) return;
-
-    const data = new FormData(form);
-    const name = String(data.get('name') ?? '').trim();
-    const icon = String(data.get('icon') ?? 'FileText');
-
-    if (!name) {
-      setStatus('A page needs a name.', 'error');
-      form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
-      return;
-    }
-
-    setStatus('Creating…');
-
-    try {
-      const response = await fetch('/api/wiki/page', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subject, name, icon }),
-      });
-      const result = (await response.json().catch(() => ({}))) as {
-        ok?: boolean;
-        id?: string;
-        slug?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !result.ok) {
-        throw new Error(result.error || 'Could not create that page.');
-      }
-
-      setStatus('Created. Opening the page…', 'ok');
-      window.location.assign(`/subjects/${subject}/${result.slug ?? slugify(name)}`);
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not create that page.', 'error');
-    }
-  });
-</script>

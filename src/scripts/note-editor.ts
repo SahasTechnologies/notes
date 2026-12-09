@@ -20,6 +20,7 @@ import {
 } from 'lucide';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
+import { slugify } from '../lib/markdown';
 
 // VS Code Light+ colours, the same palette the server's Shiki blocks use. The
 // theme is injected as a string so it never lands in the production CSS.
@@ -57,9 +58,10 @@ export function initNoteEditor(article: HTMLElement) {
   const updatedEl = article.querySelector<HTMLElement>('[data-updated]');
   const readingEl = article.querySelector<HTMLElement>('[data-reading]');
   const breadcrumbTitle = article.querySelector<HTMLElement>('[data-breadcrumb-title]');
-  const slug = article.dataset.slug ?? '';
+  let slug = article.dataset.slug ?? '';
+  let newNote = article.dataset.new === 'true';
 
-  if (titleEl && bodyEl && statusEl && slug) {
+  if (titleEl && bodyEl && statusEl && (slug || newNote)) {
     // The icon map is large, so the picker is only loaded when it is clicked.
     const notePicker = article.querySelector<HTMLElement>('.note-icon-edit [data-icon-picker]');
     const pickerTrigger = notePicker?.querySelector<HTMLButtonElement>('[data-icon-trigger]');
@@ -97,9 +99,14 @@ export function initNoteEditor(article: HTMLElement) {
     // A toggle is a <details> element in Markdown too, so keep the HTML whole.
     turndown.keep(['details']);
 
-    // Callouts have no Markdown syntax; the styled div is the content.
+    // Callouts and syllabus points have no Markdown syntax; the styled div is
+    // the content.
     turndown.addRule('callout', {
       filter: (node) => node.nodeName === 'DIV' && node.classList.contains('callout'),
+      replacement: (_content, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,
+    });
+    turndown.addRule('syllabusPoint', {
+      filter: (node) => node.nodeName === 'DIV' && node.classList.contains('syllabus-point'),
       replacement: (_content, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,
     });
 
@@ -188,12 +195,14 @@ export function initNoteEditor(article: HTMLElement) {
       setStatus('Saving…', 'saving');
 
       const body = turndown.turndown(bodyEl.innerHTML).trim();
+      const title = (titleEl.textContent ?? '').trim() || 'Untitled';
+      const targetSlug = slug || slugify(title);
 
       const payload = {
-        title: (titleEl.textContent ?? '').trim() || 'Untitled',
-        slug,
+        title,
+        slug: targetSlug,
         originalSlug: slug,
-        overwrite: true,
+        overwrite: !newNote,
         subject: article.dataset.subject ?? '',
         page: article.dataset.page ?? '',
         icon: noteIconInput?.value ?? 'FileText',
@@ -210,9 +219,18 @@ export function initNoteEditor(article: HTMLElement) {
           ok?: boolean;
           error?: string;
           updated?: string;
+          slug?: string;
         };
 
         if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save.');
+
+        if (newNote) {
+          slug = result.slug || targetSlug;
+          newNote = false;
+          article.dataset.slug = slug;
+          article.dataset.new = 'false';
+          window.history.replaceState(null, '', `/wiki/${slug}`);
+        }
 
         const words = body.split(/\s+/).filter(Boolean).length;
         if (readingEl) readingEl.textContent = readingTime(words);
@@ -651,6 +669,7 @@ export function initNoteEditor(article: HTMLElement) {
       | 'toggle'
       | 'quote'
       | 'callout'
+      | 'syllabus'
       | 'divider'
       | 'table'
       | 'code'
@@ -667,6 +686,7 @@ export function initNoteEditor(article: HTMLElement) {
       toggle: 'collapse details dropdown',
       quote: 'blockquote citation',
       callout: 'note tip warning info',
+      syllabus: 'syllabus point exam lightbulb',
       divider: 'hr rule separator',
       table: 'grid rows columns cells',
       code: 'snippet pre mono',
@@ -686,6 +706,7 @@ export function initNoteEditor(article: HTMLElement) {
       { id: 'toggle', title: 'Toggle list', hint: 'Hide content under a heading.', icon: ChevronRight, group: 'basic' },
       { id: 'quote', title: 'Quote', hint: 'Capture a quote.', icon: TextQuote, group: 'basic' },
       { id: 'callout', title: 'Callout', hint: 'Make writing stand out.', icon: Lightbulb, group: 'basic' },
+      { id: 'syllabus', title: 'Syllabus point', hint: 'Highlight one syllabus point.', icon: Lightbulb, group: 'basic' },
       { id: 'divider', title: 'Divider', hint: 'Visually divide blocks.', icon: Minus, group: 'basic' },
       { id: 'table', title: 'Table', hint: 'Add a simple table.', icon: Table, group: 'basic' },
       { id: 'code', title: 'Code', hint: 'Capture a code snippet.', icon: Code, group: 'media' },
@@ -1052,6 +1073,16 @@ export function initNoteEditor(article: HTMLElement) {
           callout.appendChild(paragraph);
           caretTarget = paragraph;
           nodes.push(callout);
+          break;
+        }
+        case 'syllabus': {
+          const point = document.createElement('div');
+          point.className = 'syllabus-point';
+          const paragraph = emptyParagraph();
+          paragraph.dataset.placeholder = 'Write a syllabus point…';
+          point.appendChild(paragraph);
+          caretTarget = paragraph;
+          nodes.push(point);
           break;
         }
         case 'table': {

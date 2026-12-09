@@ -1,49 +1,17 @@
 ---
-import BaseLayout from '../../../../layouts/BaseLayout.astro';
-import WikiEditor from '../../../../components/WikiEditor.astro';
+import NewNote from '../../../../components/NewNote.astro';
 import { getSiteData } from '../../../../lib/site-data';
 
 const subjectId = String(Astro.params.slug ?? '');
 const pageSlug = String(Astro.params.page ?? '');
 const { subjects, subpages } = await getSiteData(Astro.locals);
 const subpage = subpages.find((entry) => entry.subject === subjectId && entry.slug === pageSlug);
+const subject = subjects.find((entry) => entry.id === subjectId);
 
-if (!subpage) {
+if (!subpage || !subject) {
   Astro.response.status = 404;
   return Astro.rewrite('/404');
 }
-
-const subject = subjects.find((entry) => entry.id === subpage.subject);
 ---
 
-{
-  subject ? (
-    <BaseLayout
-      title={`New note · ${subpage.name}`}
-      description={`Write a note in ${subpage.name}.`}
-      wide
-      currentPage={subpage.id}
-      section={subject.id}
-    >
-      <WikiEditor
-        mode="new"
-        slug=""
-        title=""
-        body=""
-        icon="FileText"
-        page={{ id: subpage.id, name: subpage.name, slug: subpage.slug }}
-        subject={{ id: subject.id, name: subject.name }}
-      />
-    </BaseLayout>
-  ) : (
-    <BaseLayout title="New note" description="This page has no subject." section="home">
-      <div class="subject-form">
-        <h1 class="page-title">This page has no subject</h1>
-        <p class="page-sub">Its subject may have been deleted.</p>
-        <p class="home-foot">
-          <a href="/">All subjects</a>
-        </p>
-      </div>
-    </BaseLayout>
-  )
-}
+<NewNote subject={subject} page={subpage} />
