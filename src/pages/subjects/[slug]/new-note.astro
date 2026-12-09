@@ -1,18 +1,16 @@
 ---
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import WikiEditor from '../../../components/WikiEditor.astro';
-import { getSubjects } from '../../../lib/subjects';
+import { getSiteData } from '../../../lib/site-data';
 
-export async function getStaticPaths() {
-  const subjects = await getSubjects();
+const subjectId = String(Astro.params.slug ?? '');
+const { subjects } = await getSiteData(Astro.locals);
+const subject = subjects.find((entry) => entry.id === subjectId);
 
-  return subjects.map((subject) => ({
-    params: { slug: subject.id },
-    props: { subject },
-  }));
+if (!subject) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
-
-const { subject } = Astro.props;
 ---
 
 <BaseLayout

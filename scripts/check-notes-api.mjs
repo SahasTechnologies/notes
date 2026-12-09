@@ -1,16 +1,16 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { onRequestGet } from '../functions/api/notes.js';
-import { getDatabaseUrl } from './load-env.mjs';
+import { localEnvValue } from '../src/integrations/load-local-env.mjs';
+import { handleNotesApi } from '../src/integrations/notes-api.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const databaseUrl = await getDatabaseUrl(root);
+const databaseUrl = process.env.DATABASE_URL || localEnvValue('DATABASE_URL', root);
 if (!databaseUrl) {
   console.error('No DATABASE_URL in .env.local.');
   process.exit(1);
 }
 
-const response = await onRequestGet({
+const response = await handleNotesApi({
   request: new Request('https://notes.local/api/notes'),
   env: { DATABASE_URL: databaseUrl },
 });

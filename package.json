@@ -10,7 +10,11 @@
     "neon:status": "node scripts/neon-status.mjs",
     "neon:check-api": "node scripts/check-notes-api.mjs"
   },
+  "overrides": {
+    "htmlparser2": "8.0.2"
+  },
   "dependencies": {
+    "@astrojs/vercel": "^12.0.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "@lucide/astro": "^1.88.0",
@@ -20,7 +24,7 @@
     "highlight.js": "^11.12.0",
     "lucide": "^1.88.0",
     "marked": "^18.4.0",
-    "sanitize-html": "^2.18.2",
+    "sanitize-html": "2.18.2",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2"
   }

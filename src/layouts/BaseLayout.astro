@@ -5,9 +5,7 @@ import '@fontsource-variable/geist-mono';
 import '../styles/global.css';
 import Sidebar from '../components/Sidebar.astro';
 import { SITE_NAME } from '../lib/site';
-import { getSubjects } from '../lib/subjects';
-import { getSubpages } from '../lib/subpages';
-import { getWikiPages } from '../lib/wiki';
+import { getSiteData } from '../lib/site-data';
 
 interface Props {
   title: string;
@@ -23,7 +21,8 @@ interface Props {
 }
 
 const { title, description = '', current, currentPage, section, wide = false } = Astro.props;
-const [subjects, pages, subpages] = await Promise.all([getSubjects(), getWikiPages(), getSubpages()]);
+// The page and this layout share one request-scoped snapshot of Neon.
+const { subjects, pages, subpages } = await getSiteData(Astro.locals);
 const siteName = SITE_NAME;
 const pageTitle = title === siteName ? title : `${title} · ${siteName}`;
 ---

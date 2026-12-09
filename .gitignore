@@ -11,13 +11,15 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# environment
+# local environment (never commit secrets)
 .env
-.env.production
+.env.*
+!.env.example
 .dev.vars
 
-# local Wrangler state
+# local hosting state
 .wrangler/
+.vercel/
 
 # os / editor
 .DS_Store
@@ -25,4 +27,3 @@ Thumbs.db
 .vscode/
 .idea/
 .neon
-.env.local

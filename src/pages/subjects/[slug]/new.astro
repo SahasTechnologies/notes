@@ -2,18 +2,16 @@
 import { ArrowLeft } from '@lucide/astro';
 import IconPicker from '../../../components/IconPicker.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
-import { getSubjects } from '../../../lib/subjects';
+import { getSiteData } from '../../../lib/site-data';
 
-export async function getStaticPaths() {
-  const subjects = await getSubjects();
+const subjectId = String(Astro.params.slug ?? '');
+const { subjects } = await getSiteData(Astro.locals);
+const subject = subjects.find((entry) => entry.id === subjectId);
 
-  return subjects.map((subject) => ({
-    params: { slug: subject.id },
-    props: { subject },
-  }));
+if (!subject) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
-
-const { subject } = Astro.props;
 ---
 
 <BaseLayout
@@ -93,34 +91,14 @@ const { subject } = Astro.props;
         id?: string;
         slug?: string;
         error?: string;
-        published?: boolean;
       };
 
       if (!response.ok || !result.ok) {
         throw new Error(result.error || 'Could not create that page.');
       }
 
-      const target = `/subjects/${subject}/${result.slug ?? slugify(name)}`;
-      if (result.published === false) {
-        setStatus('Saved to the wiki. This page will appear after the next site publish.', 'warn');
-        return;
-      }
-
-      setStatus('Created. Publishing…', 'ok');
-      let live = false;
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        const check = await fetch(target, { method: 'GET' });
-        if (check.ok) {
-          live = true;
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      if (!live) {
-        setStatus('Saved, but the new page is not live yet. Check the deploy hook and try again.', 'warn');
-        return;
-      }
-      window.location.assign(target);
+      setStatus('Created. Opening the page…', 'ok');
+      window.location.assign(`/subjects/${subject}/${result.slug ?? slugify(name)}`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not create that page.', 'error');
     }

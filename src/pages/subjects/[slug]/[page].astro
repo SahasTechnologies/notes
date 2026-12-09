@@ -2,28 +2,22 @@
 import { Pencil, Plus } from '@lucide/astro';
 import Icon from '../../../components/Icon.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
-import { getSubjects } from '../../../lib/subjects';
-import { getSubpages, type Subpage } from '../../../lib/subpages';
+import { getSiteData } from '../../../lib/site-data';
 import { formatDate } from '../../../lib/wiki';
 
-export async function getStaticPaths() {
-  const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
+const subjectId = String(Astro.params.slug ?? '');
+const pageSlug = String(Astro.params.page ?? '');
+const { subjects, subpages } = await getSiteData(Astro.locals);
+const subpage = subpages.find(
+  (entry) => entry.subject === subjectId && entry.slug === pageSlug,
+);
 
-  return subpages
-    .filter((subpage) => subjects.some((subject) => subject.id === subpage.subject))
-    .map((subpage) => ({
-      params: { slug: subpage.subject, page: subpage.slug },
-      props: { subpage },
-    }));
+if (!subpage) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
 
-interface Props {
-  subpage: Subpage;
-}
-
-const { subpage } = Astro.props;
 const canWrite = true;
-const subjects = await getSubjects();
 const subject = subjects.find((entry) => entry.id === subpage.subject);
 const notes = subject?.notes.filter((note) => note.page === subpage.id) ?? [];
 const sections = subpage.sections;
@@ -213,7 +207,6 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
     const result = (await response.json().catch(() => ({}))) as {
       ok?: boolean;
       error?: string;
-      published?: boolean;
     };
     if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save that.');
     return result;
@@ -250,25 +243,9 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
 
     setStatus('Adding…');
     try {
-      const result = await post('/api/wiki/section', { pageId, name });
-      if (result.published === false) {
-        setStatus('Saved to the wiki. It will appear after the next site publish.');
-        return;
-      }
-
-      setStatus('Added. Publishing…');
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        const data = (await fetch('/api/wiki/data', { cache: 'no-store' }).then((response) =>
-          response.json(),
-        )) as { pages?: Array<{ id: string; sections?: Array<{ name: string }> }> };
-        const page = data.pages?.find((entry) => entry.id === pageId);
-        if (page?.sections?.some((section) => section.name === name)) {
-          window.location.reload();
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-      setStatus('Added. Reload once the publish finishes.');
+      await post('/api/wiki/section', { pageId, name });
+      setStatus('Added. Reloading…');
+      window.location.reload();
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not add that subheading.', true);
     }
@@ -321,25 +298,9 @@ const newNoteHref = `/subjects/${subpage.subject}/${subpage.slug}/new`;
 
       setStatus('Moving…');
       try {
-        const result = await post('/api/wiki/move', { slug: dragged, pageId, section: to });
-        if (result.published === false) {
-          setStatus('Saved to the wiki. It will appear after the next site publish.');
-          return;
-        }
-
-        setStatus('Moved. Publishing…');
-        for (let attempt = 0; attempt < 120; attempt += 1) {
-          const data = (await fetch('/api/wiki/data', { cache: 'no-store' }).then((response) =>
-            response.json(),
-          )) as { notes?: Array<{ slug: string; section?: string | null }> };
-          const note = data.notes?.find((entry) => entry.slug === dragged);
-          if ((note?.section ?? '') === to) {
-            window.location.reload();
-            return;
-          }
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-        setStatus('Moved. Reload once the publish finishes.');
+        await post('/api/wiki/move', { slug: dragged, pageId, section: to });
+        setStatus('Moved. Reloading…');
+        window.location.reload();
       } catch (error) {
         setStatus(error instanceof Error ? error.message : 'Could not move that note.', true);
       } finally {

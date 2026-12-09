@@ -20,9 +20,9 @@ import {
  * Public wiki API.
  *
  * There is deliberately no login: the notes are public and anyone may edit
- * them. The browser sends JSON to the same origin; the deployed Cloudflare
- * Pages Function and the local Astro middleware both call this module, so
- * there is one write path whether you are on localhost or notes.shimpi.dev.
+ * them. The browser sends JSON to the same origin; the deployed Vercel
+ * endpoint and the local Astro middleware both call this module, so there is
+ * one write path whether you are on localhost or notes.shimpi.dev.
  */
 
 const COLORS = new Set([
@@ -93,18 +93,6 @@ async function readBody(request) {
   }
 }
 
-async function publish(env) {
-  const hook = string(env?.DEPLOY_HOOK_URL);
-  if (!hook) return false;
-
-  try {
-    const response = await fetch(hook, { method: 'POST' });
-    return response.ok;
-  } catch {
-    return false;
-  }
-}
-
 function pageIdFrom(value) {
   const id = string(value);
   const segments = id.split('/').filter(Boolean);
@@ -112,7 +100,7 @@ function pageIdFrom(value) {
   return segments.join('/');
 }
 
-async function saveNote(payload, env) {
+async function saveNote(payload) {
   const title = string(payload.title).slice(0, MAX_TITLE);
   if (!title) throw Object.assign(new Error('A title is required.'), { status: 400 });
 
@@ -185,11 +173,10 @@ async function saveNote(payload, env) {
     draft: Boolean(existing?.draft),
   });
 
-  const published = existing ? false : await publish(env);
-  return { ok: true, slug, updated, published };
+  return { ok: true, slug, updated };
 }
 
-async function createSubject(payload, env) {
+async function createSubject(payload) {
   const name = string(payload.name).slice(0, MAX_NAME);
   const color = string(payload.color) || 'blue';
   const icon = iconName(payload.icon, 'BookOpen');
@@ -210,11 +197,10 @@ async function createSubject(payload, env) {
 
   const order = await nextOrder('subjects');
   await upsertSubject({ id, name, color, icon, order });
-  const published = await publish(env);
-  return { ok: true, id, name, color, icon, published };
+  return { ok: true, id, name, color, icon };
 }
 
-async function editSubject(payload, env) {
+async function editSubject(payload) {
   const id = string(payload.id);
   const name = string(payload.name).slice(0, MAX_NAME);
   const color = string(payload.color) || 'blue';
@@ -227,10 +213,10 @@ async function editSubject(payload, env) {
   if (!existing) throw Object.assign(new Error('That subject does not exist.'), { status: 404 });
 
   await updateSubject(id, { name, color, icon });
-  return { ok: true, id, name, color, icon, published: await publish(env) };
+  return { ok: true, id, name, color, icon };
 }
 
-async function createPage(payload, env) {
+async function createPage(payload) {
   const subject = string(payload.subject);
   const name = string(payload.name).slice(0, MAX_NAME);
   const icon = iconName(payload.icon, 'FileText');
@@ -254,11 +240,10 @@ async function createPage(payload, env) {
 
   const order = await nextOrder('pages');
   await upsertPage({ id, subject, name, icon, sections: [], order });
-  const published = await publish(env);
-  return { ok: true, id, slug, name, icon, published };
+  return { ok: true, id, slug, name, icon };
 }
 
-async function editPage(payload, env) {
+async function editPage(payload) {
   const id = pageIdFrom(payload.id);
   const name = string(payload.name).slice(0, MAX_NAME);
   const icon = iconName(payload.icon, 'FileText');
@@ -268,10 +253,10 @@ async function editPage(payload, env) {
   if (!existing) throw Object.assign(new Error('That page does not exist.'), { status: 404 });
 
   await updatePage(id, { name, icon });
-  return { ok: true, id, name, icon, published: await publish(env) };
+  return { ok: true, id, name, icon };
 }
 
-async function addSection(payload, env) {
+async function addSection(payload) {
   const pageId = pageIdFrom(payload.pageId);
   const name = string(payload.name).replace(/\s+/g, ' ').slice(0, MAX_NAME);
   if (!name) throw Object.assign(new Error('A subheading needs a name.'), { status: 400 });
@@ -293,10 +278,10 @@ async function addSection(payload, env) {
   }
 
   await updatePageSections(pageId, [...sections, { id, name }]);
-  return { ok: true, id, name, published: await publish(env) };
+  return { ok: true, id, name };
 }
 
-async function moveNote(payload, env) {
+async function moveNote(payload) {
   const slug = string(payload.slug);
   const pageId = pageIdFrom(payload.pageId);
   const section = string(payload.section);
@@ -318,7 +303,7 @@ async function moveNote(payload, env) {
   }
 
   await updateNoteSection(slug, section || null);
-  return { ok: true, slug, section, published: await publish(env) };
+  return { ok: true, slug, section };
 }
 
 async function data() {
@@ -348,31 +333,27 @@ export async function handleWikiApi({ request, env, pathname }) {
     if (method === 'GET') return bad('Method not allowed.', 405);
 
     if (path === 'save' && method === 'POST') {
-      return json(await saveNote(await readBody(request), env));
+      return json(await saveNote(await readBody(request)));
     }
 
     if (path === 'subject') {
-      if (method === 'POST') return json(await createSubject(await readBody(request), env));
-      if (method === 'PUT') return json(await editSubject(await readBody(request), env));
+      if (method === 'POST') return json(await createSubject(await readBody(request)));
+      if (method === 'PUT') return json(await editSubject(await readBody(request)));
       return bad('Method not allowed.', 405);
     }
 
     if (path === 'page') {
-      if (method === 'POST') return json(await createPage(await readBody(request), env));
-      if (method === 'PUT') return json(await editPage(await readBody(request), env));
+      if (method === 'POST') return json(await createPage(await readBody(request)));
+      if (method === 'PUT') return json(await editPage(await readBody(request)));
       return bad('Method not allowed.', 405);
     }
 
     if (path === 'section' && method === 'POST') {
-      return json(await addSection(await readBody(request), env));
+      return json(await addSection(await readBody(request)));
     }
 
     if (path === 'move' && method === 'POST') {
-      return json(await moveNote(await readBody(request), env));
-    }
-
-    if (path === 'publish' && method === 'POST') {
-      return json({ ok: true, published: await publish(env) });
+      return json(await moveNote(await readBody(request)));
     }
 
     return json({ error: 'Not found.' }, 404);

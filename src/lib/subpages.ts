@@ -19,8 +19,6 @@ export type Subpage = {
   order: number;
 };
 
-let cache: Promise<Subpage[]> | null = null;
-
 async function load(): Promise<Subpage[]> {
   requireDatabase();
 
@@ -57,6 +55,6 @@ async function load(): Promise<Subpage[]> {
 
 /** Every page (subtopic), in display order. */
 export async function getSubpages(): Promise<Subpage[]> {
-  if (!cache || import.meta.env.DEV) cache = load();
-  return cache;
+  // Keep request-time rendering fresh in the serverless runtime.
+  return load();
 }

@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { neon } from '@neondatabase/serverless';
-import { getDatabaseUrl } from './load-env.mjs';
+import { localEnvValue } from '../src/integrations/load-local-env.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const databaseUrl = await getDatabaseUrl(root);
+const databaseUrl = process.env.DATABASE_URL || localEnvValue('DATABASE_URL', root);
 if (!databaseUrl) {
   console.error('No DATABASE_URL in .env.local.');
   process.exit(1);

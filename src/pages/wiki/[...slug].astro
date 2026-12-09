@@ -4,25 +4,17 @@ import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { renderMarkdown } from '../../integrations/markdown-render.mjs';
-import { getSubjects } from '../../lib/subjects';
-import { getSubpages } from '../../lib/subpages';
-import { formatDate, getWikiPages, readingTime, type WikiPage } from '../../lib/wiki';
+import { getSiteData } from '../../lib/site-data';
+import { formatDate, readingTime } from '../../lib/wiki';
 
-export async function getStaticPaths() {
-  const notes = await getWikiPages();
+const slug = String(Astro.params.slug ?? '');
+const { subjects, pages: notes, subpages } = await getSiteData(Astro.locals);
+const note = notes.find((entry) => entry.id === slug);
 
-  return notes.map((note) => ({
-    params: { slug: note.id },
-    props: { note },
-  }));
+if (!note) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
-
-interface Props {
-  note: WikiPage;
-}
-
-const { note } = Astro.props;
-const [subjects, subpages] = await Promise.all([getSubjects(), getSubpages()]);
 
 // Keep only relations that still exist. A deleted page must not be sent back
 // to the save API, which would reject every autosave for this note.
@@ -192,69 +184,4 @@ const updated = note.updated;
     void setEditing(article?.dataset.editable !== 'true');
   });
 
-  // The static page is a snapshot; the database is the live copy. Pull the
-  // current title and body so an edit made on another device appears here
-  // without waiting for a rebuild.
-  const formatUpdated = (value?: string) => {
-    if (!value) return '';
-    return new Intl.DateTimeFormat('en-AU', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      timeZone: 'UTC',
-    }).format(new Date(`${value}T00:00:00Z`));
-  };
-
-  const readingTime = (body: string) => {
-    const words = body.trim().split(/\s+/).filter(Boolean).length;
-    return `${Math.max(1, Math.round(words / 220))} min read`;
-  };
-
-  const refresh = async () => {
-    if (!article || article.dataset.editable === 'true') return;
-    const slug = article.dataset.slug ?? '';
-    if (!slug) return;
-
-    try {
-      const response = await fetch(`/api/notes?slug=${encodeURIComponent(slug)}`, {
-        cache: 'no-store',
-      });
-      if (!response.ok) return;
-      const data = (await response.json()) as {
-        note?: { title: string; html: string; body: string; updated?: string };
-      };
-      const note = data.note;
-      if (!note) return;
-      // The reader may have opened the editor while this request was in flight.
-      if (article.dataset.editable === 'true') return;
-
-      const suffix = document.title.includes(' · ')
-        ? document.title.slice(document.title.lastIndexOf(' · '))
-        : ' · notes';
-      document.title = `${note.title}${suffix}`;
-
-      const breadcrumb = article.querySelector<HTMLElement>('[data-breadcrumb-title]');
-      if (breadcrumb) breadcrumb.textContent = note.title;
-
-      document.querySelectorAll<HTMLElement>(`a[href="/wiki/${slug}"] .subpage-title`).forEach((element) => {
-        element.textContent = note.title;
-      });
-
-      const title = article.querySelector<HTMLElement>('[data-title]');
-      if (title && note.title !== title.textContent) title.textContent = note.title;
-
-      const body = article.querySelector<HTMLElement>('[data-body]');
-      if (body && note.html) body.innerHTML = note.html;
-
-      const updated = article.querySelector<HTMLElement>('[data-updated]');
-      if (updated) updated.textContent = note.updated ? `Updated ${formatUpdated(note.updated)}` : '';
-
-      const reading = article.querySelector<HTMLElement>('[data-reading]');
-      if (reading) reading.textContent = readingTime(note.body);
-    } catch {
-      // Offline or a stale deployment: the static copy is still valid.
-    }
-  };
-
-  void refresh();
 </script>

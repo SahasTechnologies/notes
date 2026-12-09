@@ -3,10 +3,9 @@ import { Pencil, Plus } from '@lucide/astro';
 import Icon from '../components/Icon.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { SITE_NAME } from '../lib/site';
-import { getSubjects } from '../lib/subjects';
-import { formatDate, getWikiPages } from '../lib/wiki';
+import { getSiteData } from '../lib/site-data';
 
-const [subjects, pages] = await Promise.all([getSubjects(), getWikiPages()]);
+const { subjects, pages } = await getSiteData(Astro.locals);
 const canWrite = true;
 
 const subjectName = (id?: string) => subjects.find((subject) => subject.id === id)?.name ?? 'Unsorted';

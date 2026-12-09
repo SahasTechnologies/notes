@@ -1,8 +1,8 @@
 import { listSubjects } from '../integrations/neon-store.mjs';
 import { requireDatabase } from './neon';
 import { colorStyle, type SubjectColor } from './palette';
-import { getSubpages, type Subpage } from './subpages';
-import { getWikiPages, type WikiPage } from './wiki';
+import { type Subpage } from './subpages';
+import { type WikiPage } from './wiki';
 
 export type Subject = {
   id: string;
@@ -19,16 +19,15 @@ export type Subject = {
   style: string;
 };
 
-let cache: Promise<Subject[]> | null = null;
+type SubjectData = {
+  notes: WikiPage[];
+  subpages: Subpage[];
+};
 
-async function load(): Promise<Subject[]> {
+/** Every subject, with its pages and notes, in display order. */
+export async function getSubjects({ notes, subpages }: SubjectData): Promise<Subject[]> {
   requireDatabase();
-
-  const [subjects, notes, subpages] = await Promise.all([
-    listSubjects(),
-    getWikiPages(),
-    getSubpages(),
-  ]);
+  const subjects = await listSubjects();
 
   return subjects
     .map((subject) => {
@@ -48,10 +47,4 @@ async function load(): Promise<Subject[]> {
       };
     })
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-}
-
-/** Every subject, with its pages and notes, in display order. */
-export async function getSubjects(): Promise<Subject[]> {
-  if (!cache || import.meta.env.DEV) cache = load();
-  return cache;
 }

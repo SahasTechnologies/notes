@@ -6,13 +6,13 @@ note, subject and page lives in Postgres, and the site is edited in the browser
 without a login.
 
 ```bash
-npm install
-npm run dev      # http://localhost:4321
-npm run build    # static site in dist/
+bun install
+bun run dev      # http://localhost:4321
+bun run build    # Vercel Build Output in .vercel/output/
 ```
 
 `.env.local` must contain `DATABASE_URL` (run `neon deploy` to create it). The
-same database is used by the local editor, the build and the deployed API.
+same database is used by the local editor and the deployed Vercel functions.
 
 ## Editing
 
@@ -36,34 +36,30 @@ truth.
 
 ## Publishing
 
-`npm run build` renders the static site from Neon, so a Cloudflare Pages build
-needs `DATABASE_URL` in its build environment.
+The site is deployed on Vercel with the `@astrojs/vercel` adapter and rendered
+on demand. A new note, page or subject is live as soon as its row is written to
+Neon; there is no static rebuild or deploy hook to wait for.
 
-Note edits are live: a note page asks `/api/notes?slug=…` for the current copy
-and refreshes the article in place. New subjects, pages and notes are saved to
-Neon immediately, but their URLs are new static routes, so they need a Pages
-rebuild.
+Set `DATABASE_URL` in the Vercel project's environment variables (Production
+and, if you want previews to edit the same wiki, Preview) and deploy with:
 
-To make that automatic, create a deploy hook in Cloudflare Pages:
+```bash
+vercel --prod
+```
 
-1. Cloudflare dashboard → **Workers & Pages** → **notes** → **Settings** →
-   **Builds & deployments** → **Deploy hooks** → **Add deploy hook** for
-   `main`.
-2. Copy the hook URL and add it to the Pages project as
-   `DEPLOY_HOOK_URL` (Settings → Environment variables → Production).
-3. Add the same name locally to `.env.local` if you want dev writes to trigger
-   a build too.
+The Vercel project must use the repository's `bun.lock` package manager. The
+only required runtime variable is `DATABASE_URL`. `vercel.json` places the
+functions in `syd1`, next to the Neon database.
 
-With the hook set, creating a subject, page or note triggers a build; the create
-form polls for the new route and opens it when the build finishes. The subject
-and page edit forms show a saved-but-pending message instead. Without a hook,
-the data is safely in Neon and appears on the next deployment.
+`sanitize-html` is pinned to `2.18.2` (the current security fix) with an
+`overrides` entry for `htmlparser2@8.0.2`. Newer `htmlparser2` releases are
+ESM-only, and importing one from `sanitize-html`'s CommonJS entry fails in the
+Vercel Node runtime.
 
 ## API
 
-The public API is served by Cloudflare Pages Functions in production and by a
-Vite middleware in `astro dev`. Both call the same handler
-(`src/integrations/wiki-api.mjs`).
+The public API is served by Astro endpoints on Vercel and by a Vite middleware
+in `astro dev`. Both call the same handler (`src/integrations/wiki-api.mjs`).
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -74,7 +70,6 @@ Vite middleware in `astro dev`. Both call the same handler
 | `POST /api/wiki/move` | move a note between subheadings |
 | `GET /api/wiki/data` | subjects, pages and notes |
 | `GET /api/notes?slug=…` | one note plus rendered HTML |
-| `POST /api/wiki/publish` | trigger the deploy hook |
 
 The API accepts JSON from the same origin. It is intentionally unauthenticated;
 see below before opening it to a large audience.
@@ -91,9 +86,8 @@ writes. Some options, from lightest to strongest:
 2. **Turnstile + moderation.** Keep writes public, add Cloudflare Turnstile to
    the forms, rate-limit by IP, keep note revisions and an approval queue. Good
    for a community wiki, but vandalism is still possible until reviewed.
-3. **Sign in with GitHub or Google.** Add an OAuth callback as another Pages
-   Function, store users and roles (`viewer`, `editor`, `owner`) in Neon, and
-   issue a signed, `HttpOnly`, `SameSite=Lax` session cookie. Public pages stay
+3. **Sign in with GitHub or Google.** Add an OAuth callback as another Astro
+   endpoint, store users and roles (`viewer`, `editor`, `owner`) in Neon, and   issue a signed, `HttpOnly`, `SameSite=Lax` session cookie. Public pages stay
    public; only `/api/wiki/*` mutations check for an `editor` session. An
    allowlist of emails is the simplest version, and the existing GitHub repo
    already gives you an identity provider.
@@ -108,7 +102,7 @@ rate limits and a revision history so edits can be reverted.
 ## Data model
 
 Neon tables: `notes`, `subjects`, `pages` (subheadings live in the page's
-`jsonb` sections column). Notes store Markdown in `body`; the build renders it
+`jsonb` sections column). Notes store Markdown in `body`; each request renders it
 with a small safe-HTML allowlist (so `<kbd>`, callouts and toggles survive) while
 scripts, event handlers and unsafe URLs are removed, because anyone can edit it.
 
@@ -130,20 +124,25 @@ A `draft` note stays out of the site and the public list.
 ## Project structure
 
 ```
-functions/api/notes.js           read-only notes API + one-note HTML
-functions/api/wiki/[[route]].js  public write API (Pages Function)
 scripts/                         Neon status/API checks
+vercel.json                      function region (syd1)
 src/
+  env.d.ts                       Astro request-local types
+  integrations/load-local-env.mjs  Vite-free .env reader for local dev/build
   integrations/neon-store.mjs    schema and queries
+  integrations/notes-api.mjs     shared read-only notes handler
   integrations/wiki-api.mjs      shared validation and write handlers
   integrations/wiki-editor.mjs   dev adapter for the same API
   integrations/markdown-render.mjs safe Markdown renderer
   components/                    sidebar, icon picker, note editor form
   layouts/BaseLayout.astro       app shell
+  lib/site-data.ts               one Neon snapshot per request
   lib/                           Neon loaders, palette, frontmatter helpers
   pages/index.astro              subject grid
   pages/subjects/                subjects, pages, new/edit forms
   pages/wiki/[...slug].astro     a note and its in-place editor
+  pages/api/notes.js             Vercel endpoint for read-only notes
+  pages/api/wiki/[...route].js   Vercel endpoint for the write API
   scripts/note-editor.ts         inline editing and autosave
   styles/global.css              the theme
 ```

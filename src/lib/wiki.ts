@@ -18,8 +18,6 @@ export type WikiPage = {
   body: string;
 };
 
-let cache: Promise<WikiPage[]> | null = null;
-
 async function load(): Promise<WikiPage[]> {
   requireDatabase();
 
@@ -43,8 +41,9 @@ async function load(): Promise<WikiPage[]> {
 
 /** Every published note in Neon, in sidebar order. */
 export async function getWikiPages(): Promise<WikiPage[]> {
-  if (!cache || import.meta.env.DEV) cache = load();
-  return cache;
+  // The site is rendered on demand on Vercel. A module-level cache would live
+  // across requests in a warm function and serve an old sidebar after a write.
+  return load();
 }
 
 export function formatDate(date?: Date): string {

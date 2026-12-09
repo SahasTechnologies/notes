@@ -1,26 +1,18 @@
 ---
 import BaseLayout from '../../../../layouts/BaseLayout.astro';
 import WikiEditor from '../../../../components/WikiEditor.astro';
-import { getSubjects } from '../../../../lib/subjects';
-import { getSubpages, type Subpage } from '../../../../lib/subpages';
+import { getSiteData } from '../../../../lib/site-data';
 
-export async function getStaticPaths() {
-  const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
+const subjectId = String(Astro.params.slug ?? '');
+const pageSlug = String(Astro.params.page ?? '');
+const { subjects, subpages } = await getSiteData(Astro.locals);
+const subpage = subpages.find((entry) => entry.subject === subjectId && entry.slug === pageSlug);
 
-  return subpages
-    .filter((subpage) => subjects.some((subject) => subject.id === subpage.subject))
-    .map((subpage) => ({
-      params: { slug: subpage.subject, page: subpage.slug },
-      props: { subpage },
-    }));
+if (!subpage) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
 
-interface Props {
-  subpage: Subpage;
-}
-
-const { subpage } = Astro.props;
-const subjects = await getSubjects();
 const subject = subjects.find((entry) => entry.id === subpage.subject);
 ---
 
@@ -37,7 +29,7 @@ const subject = subjects.find((entry) => entry.id === subpage.subject);
         mode="new"
         slug=""
         title=""
-        body="""
+        body=""
         icon="FileText"
         page={{ id: subpage.id, name: subpage.name, slug: subpage.slug }}
         subject={{ id: subject.id, name: subject.name }}

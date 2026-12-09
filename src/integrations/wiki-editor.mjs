@@ -1,16 +1,15 @@
 import { fileURLToPath } from 'node:url';
-import { loadEnv } from 'vite';
-import { renderMarkdown } from './markdown-render.mjs';
-import { configure, getNote, listPublishedNotes } from './neon-store.mjs';
+import { localEnvValue } from './load-local-env.mjs';
+import { handleNotesApi } from './notes-api.mjs';
 import { handleWikiApi } from './wiki-api.mjs';
 
 /**
  * Dev adapter for the public wiki API.
  *
- * Cloudflare Pages serves /api/wiki/* through functions/api/wiki/[[route]].js.
- * `astro dev` has no Pages Functions, so this Vite middleware forwards the same
- * requests to the same handler. Both write to Neon; no Markdown files are
- * written, and no editor endpoint is dev-only anymore.
+ * Vercel serves /api/wiki/* through the Astro endpoint. `astro dev` has no
+ * production functions, so this Vite middleware forwards the same requests to
+ * the same handler. Both write to Neon; no Markdown files are written, and no
+ * editor endpoint is dev-only anymore.
  */
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -66,47 +65,27 @@ export default function wikiEditor() {
                   server.middlewares.use(async (req, res, next) => {
                     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
-                    // Cloudflare Pages Functions provide /api/notes in production.
-                    // Mirror the same read endpoint here so the note page's live
-                    // refresh also works under `astro dev`.
+                    // Mirror the production /api/notes endpoint under `astro dev`.
                     if (url.pathname === '/api/notes') {
-                      const env = loadEnv('development', root, '');
-                      const databaseUrl = process.env.DATABASE_URL || env.DATABASE_URL || '';
-                      const send = (body, status = 200) => {
-                        res.statusCode = status;
-                        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                        res.setHeader('Cache-Control', 'no-store');
-                        res.end(JSON.stringify(body));
-                      };
-
-                      if (!databaseUrl) {
-                        return send({ error: 'The notes database is not configured for this deployment.' }, 503);
-                      }
-                      if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
-                        return send({ error: 'Method not allowed.' }, 405);
-                      }
-
-                      configure(databaseUrl);
-                      try {
-                        const slug = url.searchParams.get('slug');
-                        if (slug) {
-                          const note = await getNote(slug);
-                          if (!note || note.draft) return send({ error: 'That note does not exist.' }, 404);
-                          return send({ note: { ...note, html: renderMarkdown(note.body) } });
-                        }
-
-                        const notes = await listPublishedNotes();
-                        return send({ notes, count: notes.length });
-                      } catch (error) {
-                        console.error('Notes API failed', error);
-                        return send({ error: 'The notes could not be loaded. Try again.' }, 500);
-                      }
+                      const databaseUrl =
+                        process.env.DATABASE_URL || localEnvValue('DATABASE_URL', root);
+                      const response = await handleNotesApi({
+                        request: new Request(url, {
+                          method: req.method ?? 'GET',
+                          headers: toHeaders(req.headers),
+                        }),
+                        env: { DATABASE_URL: databaseUrl },
+                      });
+                      res.statusCode = response.status;
+                      response.headers.forEach((value, key) => res.setHeader(key, value));
+                      res.end(Buffer.from(await response.arrayBuffer()));
+                      return;
                     }
 
                     if (!url.pathname.startsWith('/api/wiki/')) return next();
 
-                    const env = loadEnv('development', root, '');
-                    const databaseUrl = process.env.DATABASE_URL || env.DATABASE_URL || '';
+                    const databaseUrl =
+                      process.env.DATABASE_URL || localEnvValue('DATABASE_URL', root);
 
                     try {
                       const method = (req.method ?? 'GET').toUpperCase();
@@ -119,10 +98,7 @@ export default function wikiEditor() {
 
                       const response = await handleWikiApi({
                         request,
-                        env: {
-                          DATABASE_URL: databaseUrl,
-                          DEPLOY_HOOK_URL: process.env.DEPLOY_HOOK_URL || env.DEPLOY_HOOK_URL || '',
-                        },
+                        env: { DATABASE_URL: databaseUrl },
                         pathname: url.pathname,
                       });
 

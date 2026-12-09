@@ -1,5 +1,5 @@
-import { renderMarkdown } from '../../src/integrations/markdown-render.mjs';
-import { configure, getNote, listPublishedNotes } from '../../src/integrations/neon-store.mjs';
+import { renderMarkdown } from './markdown-render.mjs';
+import { configure, getNote, listPublishedNotes } from './neon-store.mjs';
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -10,9 +10,14 @@ const json = (body, status = 200) =>
     },
   });
 
-export async function onRequestGet({ request, env }) {
-  if (!env.DATABASE_URL) {
+/** Public, read-only notes endpoint used by both production and `astro dev`. */
+export async function handleNotesApi({ request, env }) {
+  if (!env?.DATABASE_URL) {
     return json({ error: 'The notes database is not configured for this deployment.' }, 503);
+  }
+
+  if (request.method.toUpperCase() !== 'GET') {
+    return json({ error: 'Method not allowed.' }, 405);
   }
 
   configure(env.DATABASE_URL);

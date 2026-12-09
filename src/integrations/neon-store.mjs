@@ -3,9 +3,9 @@ import { neon } from '@neondatabase/serverless';
 /**
  * The Postgres wiki.
  *
- * Neon is the source of truth for every note, subject and page. The static
- * site is rendered from it at build time, and both the local editor and the
- * deployed Pages Functions write to it through this module.
+ * Neon is the source of truth for every note, subject and page. Vercel renders
+ * the site from it on demand, and both the local editor and the deployed
+ * endpoints write to it through this module.
  */
 
 let client = null;

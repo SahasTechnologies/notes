@@ -2,25 +2,17 @@
 import { ArrowLeft } from '@lucide/astro';
 import IconPicker from '../../../../components/IconPicker.astro';
 import BaseLayout from '../../../../layouts/BaseLayout.astro';
-import { getSubjects } from '../../../../lib/subjects';
-import { getSubpages, type Subpage } from '../../../../lib/subpages';
+import { getSiteData } from '../../../../lib/site-data';
 
-export async function getStaticPaths() {
-  const [subpages, subjects] = await Promise.all([getSubpages(), getSubjects()]);
+const subjectId = String(Astro.params.slug ?? '');
+const pageSlug = String(Astro.params.page ?? '');
+const { subpages } = await getSiteData(Astro.locals);
+const subpage = subpages.find((entry) => entry.subject === subjectId && entry.slug === pageSlug);
 
-  return subpages
-    .filter((subpage) => subjects.some((subject) => subject.id === subpage.subject))
-    .map((subpage) => ({
-      params: { slug: subpage.subject, page: subpage.slug },
-      props: { subpage },
-    }));
+if (!subpage) {
+  Astro.response.status = 404;
+  return Astro.rewrite('/404');
 }
-
-interface Props {
-  subpage: Subpage;
-}
-
-const { subpage } = Astro.props;
 ---
 
 <BaseLayout
@@ -60,8 +52,6 @@ const { subpage } = Astro.props;
 </BaseLayout>
 
 <script>
-  import { waitForPublishedText } from '../../../../scripts/publish-wait';
-
   const form = document.querySelector<HTMLFormElement>('[data-page-edit-form]');
   const status = document.querySelector<HTMLElement>('[data-status]');
   const id = form?.dataset.pageId ?? '';
@@ -99,26 +89,14 @@ const { subpage } = Astro.props;
       const result = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
-        published?: boolean;
       };
 
       if (!response.ok || !result.ok) {
         throw new Error(result.error || 'Could not save that change.');
       }
 
-      if (result.published === false) {
-        setStatus('Saved. This change will appear after the next site publish.', 'warn');
-        return;
-      }
-
-      const target = `/subjects/${subject}/${slug}`;
-      setStatus('Saved. Waiting for the page to rebuild…', 'ok');
-      if (await waitForPublishedText(target, name)) {
-        window.location.assign(target);
-        return;
-      }
-
-      setStatus('Saved. The site is still building; reload the page in a moment.', 'warn');
+      setStatus('Saved. Opening the page…', 'ok');
+      window.location.assign(`/subjects/${subject}/${slug}`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save that change.', 'error');
     }
