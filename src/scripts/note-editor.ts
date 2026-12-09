@@ -138,9 +138,16 @@ export function initNoteEditor(article: HTMLElement) {
       });
     };
 
+    const unwrapTableScrollers = (root: ParentNode) => {
+      root.querySelectorAll<HTMLElement>('.table-scroll').forEach((wrapper) => {
+        wrapper.replaceWith(...Array.from(wrapper.childNodes));
+      });
+    };
+
     const cleanBlockMarkup = (node: HTMLElement) => {
       const clone = node.cloneNode(true) as HTMLElement;
       cleanRubyMarkup(clone);
+      unwrapTableScrollers(clone);
       return clone.outerHTML;
     };
 
@@ -177,7 +184,15 @@ export function initNoteEditor(article: HTMLElement) {
     turndown.remove(['script', 'style']);
 
     // A toggle is a <details> element in Markdown too, so keep the HTML whole.
-    turndown.keep(['details']);
+    turndown.addRule('detailsHtml', {
+      filter: ['details'],
+      replacement: (_content, node) => {
+        const clone = (node as HTMLElement).cloneNode(true) as HTMLElement;
+        cleanRubyMarkup(clone);
+        unwrapTableScrollers(clone);
+        return `\n\n${clone.outerHTML}\n\n`;
+      },
+    });
 
     // Callouts and syllabus points have no Markdown syntax; the styled div is
     // the content.
@@ -1801,7 +1816,10 @@ export function initNoteEditor(article: HTMLElement) {
 
           table.append(head, body);
           caretTarget = headRow.firstElementChild as HTMLElement;
-          nodes.push(table);
+          const tableScroll = document.createElement('div');
+          tableScroll.className = 'table-scroll';
+          tableScroll.appendChild(table);
+          nodes.push(tableScroll);
           break;
         }
         case 'code': {

@@ -75,7 +75,7 @@ const sanitizeOptions = {
     input: ['type', 'checked', 'disabled'],
   },
   allowedClasses: {
-    div: ['callout', 'syllabus-point', 'image-block'],
+    div: ['callout', 'syllabus-point', 'image-block', 'table-scroll'],
     code: ['language-*'],
     pre: ['language-*'],
   },
@@ -90,9 +90,20 @@ const sanitizeOptions = {
   },
 };
 
+/**
+ * A table needs a block wrapper for horizontal scrolling. Without one, a
+ * display:block table shrinks its columns to their content and leaves a blank
+ * strip on the right at wide widths.
+ */
+const wrapTables = (html) =>
+  String(html ?? '').replace(
+    /<table\b[\s\S]*?<\/table>/gi,
+    (table) => `<div class="table-scroll">${table}</div>`,
+  );
+
 /** Render a note body to safe HTML. */
 export function renderMarkdown(body) {
-  return sanitizeHtml(markdown.parse(String(body ?? '')), sanitizeOptions);
+  return sanitizeHtml(wrapTables(markdown.parse(String(body ?? ''))), sanitizeOptions);
 }
 
 export { escapeHtml };

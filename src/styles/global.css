@@ -2357,16 +2357,20 @@ html.is-dragging-note [data-drop-section] {
   margin-top: 10px;
 }
 
-.prose table {
-  display: block;
-  width: 100%;
-  max-width: 100%;
+.prose .table-scroll {
   overflow-x: auto;
   overflow-y: hidden;
   border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.prose table {
+  display: table;
+  width: 100%;
+  border: 0;
   border-collapse: separate;
   border-spacing: 0;
-  border-radius: 10px;
+  border-radius: 0;
   font-size: 14.5px;
 }
 
