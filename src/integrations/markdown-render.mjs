@@ -58,6 +58,9 @@ const sanitizeOptions = {
     'sup',
     'sub',
     'mark',
+    'ruby',
+    'rt',
+    'rp',
   ],
   allowedAttributes: {
     a: ['href', 'title', 'rel'],

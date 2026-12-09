@@ -1,5 +1,5 @@
 ---
-import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Download, Italic, Pencil } from '@lucide/astro';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookA, Check, Code, Download, Italic, Pencil } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -93,29 +93,68 @@ const updated = note.updated;
       <div class="note-meta">
         <span data-updated>{updated ? `Updated ${formatDate(updated)}` : ''}</span>
         <span data-reading>{readingTime(note.body)}</span>
-        <a
-          class="btn btn--ghost btn--sm"
-          data-download
-          href={`/api/wiki/download?slug=${encodeURIComponent(note.id)}`}
-          download
-          title="Download this note as Markdown"
-        >
-          <Download size={13} stroke-width={1.9} aria-hidden="true" />
-          Download
-        </a>
-
         <span class="save-state" data-status role="status" aria-live="polite"></span>
 
-        <button
-          class="btn btn--ghost btn--sm note-edit"
-          type="button"
-          data-edit-toggle
-          aria-pressed="false"
-          title="Edit this note"
-        >
-          <Pencil size={13} stroke-width={1.9} aria-hidden="true" />
-          <span data-edit-label>Edit</span>
-        </button>
+        <div class="note-actions">
+          <div class="note-download" data-download-menu>
+            <button
+              class="btn btn--raised btn--sm note-icon-button"
+              type="button"
+              data-download-toggle
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="note-download-options"
+              aria-label="Download note"
+              title="Download note"
+            >
+              <Download size={13} stroke-width={1.9} aria-hidden="true" />
+            </button>
+            <div
+              class="download-options"
+              id="note-download-options"
+              data-download-options
+              role="menu"
+              aria-label="Download format"
+              hidden
+            >
+              <a
+                role="menuitem"
+                data-download-format="pdf"
+                href={`/api/wiki/download?slug=${encodeURIComponent(note.id)}&format=pdf`}
+                download={`${note.id.replace(/\//g, '-')}.pdf`}
+              >PDF</a>
+              <a
+                role="menuitem"
+                data-download-format="docx"
+                href={`/api/wiki/download?slug=${encodeURIComponent(note.id)}&format=docx`}
+                download={`${note.id.replace(/\//g, '-')}.docx`}
+              >DOCX</a>
+              <a
+                role="menuitem"
+                data-download-format="md"
+                href={`/api/wiki/download?slug=${encodeURIComponent(note.id)}&format=md`}
+                download={`${note.id.replace(/\//g, '-')}.md`}
+              >MD</a>
+            </div>
+          </div>
+
+          <button
+            class="btn btn--raised btn--sm note-icon-button note-edit"
+            type="button"
+            data-edit-toggle
+            aria-pressed="false"
+            aria-label="Edit this note"
+            title="Edit this note"
+          >
+            <span class="note-edit-pencil" aria-hidden="true">
+              <Pencil size={13} stroke-width={1.9} />
+            </span>
+            <span class="note-edit-check" aria-hidden="true">
+              <Check size={13} stroke-width={2.2} />
+            </span>
+            <span class="note-edit-label" data-edit-label></span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -129,6 +168,9 @@ const updated = note.updated;
         </button>
         <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
           <Code size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-command="ruby" title="Ruby reading" aria-label="Add ruby reading">
+          <BookA size={14} stroke-width={2.2} aria-hidden="true" />
         </button>
       </div>
       <div class="bubble-group" data-bubble-group="image" hidden>
@@ -153,6 +195,28 @@ const updated = note.updated;
         <button type="button" class="cell-color cell-color--purple" data-cell-color="purple" title="Purple" aria-label="Purple cell" />
         <button type="button" class="cell-color cell-color--pink" data-cell-color="pink" title="Pink" aria-label="Pink cell" />
         <button type="button" class="cell-color cell-color--red" data-cell-color="red" title="Red" aria-label="Red cell" />
+        <button type="button" class="bubble-ruby" data-command="ruby" title="Ruby reading" aria-label="Add ruby reading">
+          <BookA size={13} stroke-width={2.2} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
+    <div class="ruby-popover" data-ruby-popover role="dialog" aria-label="Ruby reading" hidden>
+      <label class="ruby-label" for="ruby-reading">Reading above the text</label>
+      <input
+        id="ruby-reading"
+        class="ruby-input"
+        data-ruby-input
+        type="text"
+        placeholder="e.g. かんじ"
+        maxlength="80"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <p class="ruby-error" data-ruby-error role="status" aria-live="polite"></p>
+      <div class="ruby-actions">
+        <button class="btn btn--raised btn--sm ruby-remove" type="button" data-ruby-remove hidden>Remove</button>
+        <button class="btn btn--primary btn--sm" type="button" data-ruby-apply>Apply</button>
       </div>
     </div>
 
@@ -172,7 +236,10 @@ const updated = note.updated;
   const article = document.querySelector<HTMLElement>('[data-note][data-editable]');
   const button = article?.querySelector<HTMLButtonElement>('[data-edit-toggle]');
   const label = button?.querySelector<HTMLElement>('[data-edit-label]');
-  const download = article?.querySelector<HTMLAnchorElement>('[data-download]');
+  const status = article?.querySelector<HTMLElement>('[data-status]');
+  const downloadButton = article?.querySelector<HTMLButtonElement>('[data-download-toggle]');
+  const downloadMenu = article?.querySelector<HTMLElement>('[data-download-menu]');
+  const downloadOptions = article?.querySelector<HTMLElement>('[data-download-options]');
   const fields = article ? Array.from(article.querySelectorAll<HTMLElement>('[data-edit-field]')) : [];
   let loaded = false;
   let loading = false;
@@ -186,8 +253,9 @@ const updated = note.updated;
 
     article.dataset.editable = String(editing);
     for (const field of fields) field.setAttribute('contenteditable', String(editing));
-    if (label) label.textContent = editing ? 'Done' : 'Edit';
+    if (label) label.textContent = editing ? 'Done' : '';
     button.setAttribute('aria-pressed', String(editing));
+    button.setAttribute('aria-label', editing ? 'Finish editing' : 'Edit this note');
     button.title = editing ? 'Finish editing' : 'Edit this note';
     article.dispatchEvent(new CustomEvent('note:editable', { detail: editing, bubbles: true }));
   };
@@ -212,7 +280,6 @@ const updated = note.updated;
         editor = initNoteEditor(article);
         loaded = true;
       } catch {
-        const status = article.querySelector<HTMLElement>('[data-status]');
         if (status) {
           status.textContent = 'Could not open the editor.';
           status.className = 'save-state is-error';
@@ -242,21 +309,111 @@ const updated = note.updated;
     void setEditing(article?.dataset.editable !== 'true');
   });
 
-  download?.addEventListener('click', (event) => {
-    if (!article) return;
-    const markdown = editor?.downloadMarkdown?.();
-    if (!markdown) return;
+  const closeDownloadMenu = (focusButton = false) => {
+    if (!downloadMenu || !downloadButton || !downloadOptions) return;
+    downloadOptions.hidden = true;
+    downloadButton.setAttribute('aria-expanded', 'false');
+    if (focusButton) downloadButton.focus();
+  };
 
-    event.preventDefault();
-    const blob = new Blob([markdown], { type: 'text/markdown; charset=utf-8' });
+  const openDownloadMenu = () => {
+    if (!downloadOptions || !downloadButton) return;
+    downloadOptions.hidden = false;
+    downloadButton.setAttribute('aria-expanded', 'true');
+    downloadOptions.querySelector<HTMLAnchorElement>('[data-download-format]')?.focus();
+  };
+
+  downloadButton?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!downloadOptions) return;
+    if (downloadOptions.hidden) openDownloadMenu();
+    else closeDownloadMenu();
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!downloadMenu?.contains(event.target as Node)) closeDownloadMenu();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && downloadOptions && !downloadOptions.hidden) {
+      closeDownloadMenu(true);
+    }
+  });
+
+  const saveBlob = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${(article.dataset.slug || 'note').replace(/\//g, '-')}.md`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadCurrent = async (link: HTMLAnchorElement, markdown: string) => {
+    const format = link.dataset.downloadFormat ?? 'md';
+    const filename = link.download || `${(article?.dataset.slug || 'note').replace(/\//g, '-')}.${format}`;
+
+    if (format === 'md') {
+      saveBlob(new Blob([markdown], { type: 'text/markdown; charset=utf-8' }), filename);
+      return;
+    }
+
+    if (downloadButton) {
+      downloadButton.disabled = true;
+      downloadButton.setAttribute('aria-busy', 'true');
+    }
+    if (status) {
+      status.textContent = 'Preparing download…';
+      status.className = 'save-state is-saving';
+    }
+
+    try {
+      const response = await fetch('/api/wiki/download', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ format, markdown, filename }),
+      });
+      if (!response.ok) throw new Error('Download failed.');
+      saveBlob(await response.blob(), filename);
+      if (status) {
+        status.textContent = '';
+        status.className = 'save-state';
+      }
+    } catch {
+      if (status) {
+        status.textContent = 'Could not prepare that download.';
+        status.className = 'save-state is-error';
+      }
+    } finally {
+      if (downloadButton) {
+        downloadButton.disabled = false;
+        downloadButton.removeAttribute('aria-busy');
+      }
+    }
+  };
+
+  downloadOptions?.addEventListener('click', (event) => {
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('[data-download-format]');
+    if (!link) return;
+
+    closeDownloadMenu(true);
+    const markdown = editor?.downloadMarkdown?.();
+    if (!markdown) return;
+
+    event.preventDefault();
+    void downloadCurrent(link, markdown);
+  });
+
+  downloadOptions?.addEventListener('keydown', (event) => {
+    const items = Array.from(downloadOptions.querySelectorAll<HTMLAnchorElement>('[data-download-format]'));
+    const index = items.indexOf(document.activeElement as HTMLAnchorElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      items[(index + step + items.length) % items.length]?.focus();
+    }
   });
 
 </script>

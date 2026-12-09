@@ -75,6 +75,7 @@ export function initNoteEditor(article: HTMLElement) {
   let baseBody = '';
   let baseTitle = '';
   let editRevision = 0;
+  let blockDragActive = false;
 
   if (titleEl && bodyEl && statusEl && (slug || newNote)) {
     // The icon map is large, so the picker is only loaded when it is clicked.
@@ -124,10 +125,30 @@ export function initNoteEditor(article: HTMLElement) {
       return clone.querySelector('img') ? clone.outerHTML : '';
     };
 
+    const sealRuby = () => {
+      if (!isEditing()) return;
+      bodyEl.querySelectorAll<HTMLElement>('ruby rt, ruby rp').forEach((element) => {
+        element.setAttribute('contenteditable', 'false');
+      });
+    };
+
+    const cleanRubyMarkup = (root: ParentNode) => {
+      root.querySelectorAll<HTMLElement>('rt[contenteditable], rp[contenteditable]').forEach((element) => {
+        element.removeAttribute('contenteditable');
+      });
+    };
+
+    const cleanBlockMarkup = (node: HTMLElement) => {
+      const clone = node.cloneNode(true) as HTMLElement;
+      cleanRubyMarkup(clone);
+      return clone.outerHTML;
+    };
+
     const cleanTable = (table: HTMLElement) => {
       const clone = table.cloneNode(true) as HTMLElement;
       clone.removeAttribute('contenteditable');
       clone.removeAttribute('class');
+      cleanRubyMarkup(clone);
       clone.querySelectorAll('th, td').forEach((cell) => {
         cell.classList.remove('is-cell-selected');
         cell.removeAttribute('class');
@@ -162,11 +183,11 @@ export function initNoteEditor(article: HTMLElement) {
     // the content.
     turndown.addRule('callout', {
       filter: (node) => node.nodeName === 'DIV' && node.classList.contains('callout'),
-      replacement: (_content, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,
+      replacement: (_content, node) => `\n\n${cleanBlockMarkup(node as HTMLElement)}\n\n`,
     });
     turndown.addRule('syllabusPoint', {
       filter: (node) => node.nodeName === 'DIV' && node.classList.contains('syllabus-point'),
-      replacement: (_content, node) => `\n\n${(node as HTMLElement).outerHTML}\n\n`,
+      replacement: (_content, node) => `\n\n${cleanBlockMarkup(node as HTMLElement)}\n\n`,
     });
 
     // Turndown reads <pre> as textContent, which drops every line break: the
@@ -217,6 +238,17 @@ export function initNoteEditor(article: HTMLElement) {
     });
     turndown.addRule('boldTag', { filter: ['b'], replacement: (content) => `**${content}**` });
     turndown.addRule('italicTag', { filter: ['i'], replacement: (content) => `_${content}_` });
+    // Ruby readings have no Markdown syntax. Keep the whole element as HTML so
+    // the reading survives a save, a reload and the Markdown download.
+    turndown.addRule('rubyReading', {
+      filter: ['ruby'],
+      replacement: (_content, node) => {
+        const clone = (node as HTMLElement).cloneNode(true) as HTMLElement;
+        clone.removeAttribute('contenteditable');
+        clone.querySelectorAll('[contenteditable]').forEach((element) => element.removeAttribute('contenteditable'));
+        return clone.outerHTML;
+      },
+    });
 
     let dirty = false;
     let saving = false;
@@ -260,9 +292,11 @@ export function initNoteEditor(article: HTMLElement) {
 
     const applyLatest = (latest: LatestNote, announce = false) => {
       const changed = normalizeVersion(latest.synced_at) !== baseSyncedAt;
+      if (rubyPopover && !rubyPopover.hidden) closeRubyPopover();
       titleEl.textContent = latest.title;
       bodyEl.innerHTML = latest.html || '';
       if (isEditing()) ensureEditableBody();
+      sealRuby();
       upgradeImages();
       syncImageBaseline();
       if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
@@ -296,7 +330,7 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     const refreshFromServer = async ({ announce = false } = {}) => {
-      if (!slug || newNote || saving || activeUploads > 0) return false;
+      if (!slug || newNote || saving || activeUploads > 0 || blockDragActive) return false;
       // Never throw away text the person has not saved yet.
       if (dirty) return false;
 
@@ -315,6 +349,9 @@ export function initNoteEditor(article: HTMLElement) {
 
     const save = async () => {
       if (!dirty) return;
+      // A drag is transient editing UI. Wait for the block to settle so the
+      // placeholder and the lifted copy are never written as note text.
+      if (blockDragActive) return;
       // A slash command is transient editing UI, not page content: wait until
       // it is applied or dismissed before writing the file.
       if (slashOpen || slashPending) return;
@@ -631,6 +668,7 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     if (isEditing()) ensureEditableBody();
+    sealRuby();
 
     // A syllabus point is a boxed block. Keep one empty paragraph below it so
     // the caret has somewhere to go without adding another line inside the box.
@@ -1862,7 +1900,6 @@ export function initNoteEditor(article: HTMLElement) {
     const blockHandle = document.createElement('button');
     blockHandle.type = 'button';
     blockHandle.className = 'block-handle';
-    blockHandle.draggable = true;
     blockHandle.setAttribute('aria-label', 'Drag block');
     blockHandle.title = 'Drag block';
 
@@ -1890,8 +1927,12 @@ export function initNoteEditor(article: HTMLElement) {
 
     let handleBlock: HTMLElement | null = null;
     let draggedBlock: HTMLElement | null = null;
-    let dropTarget: HTMLElement | null = null;
-    let dropBefore = true;
+    let dragPlaceholder: HTMLElement | null = null;
+    let dragPointerId: number | null = null;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragSavedStyle: Record<string, string> | null = null;
+    const reorderAnimations = new Map<HTMLElement, Animation>();
 
     const positionHandle = () => {
       if (!handleBlock || !handleBlock.isConnected) {
@@ -1900,7 +1941,7 @@ export function initNoteEditor(article: HTMLElement) {
       }
 
       const rect = handleBlock.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      if (!draggedBlock && (rect.bottom < 0 || rect.top > window.innerHeight)) {
         blockTools.hidden = true;
         return;
       }
@@ -1908,7 +1949,7 @@ export function initNoteEditor(article: HTMLElement) {
       const width = blockTools.offsetWidth || 54;
       blockTools.style.left = `${Math.max(4, rect.left - width - 8)}px`;
       blockTools.style.top = `${Math.max(4, rect.top + 1)}px`;
-      blockTools.hidden = draggedBlock !== null;
+      blockTools.hidden = false;
     };
 
     const showHandle = (block: HTMLElement | null) => {
@@ -1926,23 +1967,15 @@ export function initNoteEditor(article: HTMLElement) {
       blockTools.hidden = true;
     };
 
-    const clearDropMarks = () => {
-      bodyEl
-        .querySelectorAll<HTMLElement>('.is-drop-before, .is-drop-after')
-        .forEach((element) => element.classList.remove('is-drop-before', 'is-drop-after'));
-      dropTarget = null;
-    };
+    const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const markDropTarget = (block: HTMLElement | null, before: boolean) => {
-      clearDropMarks();
-      if (!block || block === draggedBlock) return;
-      dropTarget = block;
-      dropBefore = before;
-      block.classList.add(before ? 'is-drop-before' : 'is-drop-after');
+    const cancelReorderAnimations = () => {
+      for (const animation of reorderAnimations.values()) animation.cancel();
+      reorderAnimations.clear();
     };
 
     const animateReorder = (before: Map<HTMLElement, DOMRect>) => {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (prefersReducedMotion()) return;
       window.requestAnimationFrame(() => {
         for (const child of Array.from(bodyEl.children) as HTMLElement[]) {
           const old = before.get(child);
@@ -1950,26 +1983,183 @@ export function initNoteEditor(article: HTMLElement) {
           const next = child.getBoundingClientRect();
           const delta = old.top - next.top;
           if (Math.abs(delta) < 1) continue;
-          child.animate(
+
+          reorderAnimations.get(child)?.cancel();
+          const animation = child.animate(
             [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
             { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
           );
+          reorderAnimations.set(child, animation);
+          animation.onfinish = () => {
+            if (reorderAnimations.get(child) === animation) reorderAnimations.delete(child);
+          };
         }
       });
     };
 
-    const endDrag = () => {
-      clearDropMarks();
-      if (draggedBlock) draggedBlock.classList.remove('is-dragging');
-      draggedBlock = null;
-      blockHandle.classList.remove('is-dragging');
-      if (handleBlock && handleBlock.isConnected && isEditing()) {
-        blockTools.hidden = false;
-        positionHandle();
-      } else {
-        hideHandle();
+    const capturePositions = () => {
+      const rects = new Map<HTMLElement, DOMRect>();
+      for (const child of Array.from(bodyEl.children) as HTMLElement[]) {
+        if (child === draggedBlock || child === dragPlaceholder) continue;
+        rects.set(child, child.getBoundingClientRect());
       }
+      return rects;
     };
+
+    const movePlaceholder = (clientY: number) => {
+      if (!dragPlaceholder?.isConnected) return;
+
+      const siblings = (Array.from(bodyEl.children) as HTMLElement[]).filter(
+        (child) => child !== draggedBlock && child !== dragPlaceholder,
+      );
+      let before: HTMLElement | null = null;
+      for (const child of siblings) {
+        const rect = child.getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) {
+          before = child;
+          break;
+        }
+      }
+
+      const alreadyThere = before
+        ? dragPlaceholder.nextElementSibling === before
+        : dragPlaceholder.nextElementSibling === null;
+      if (alreadyThere) return;
+
+      cancelReorderAnimations();
+      const beforeRects = capturePositions();
+      if (before) bodyEl.insertBefore(dragPlaceholder, before);
+      else bodyEl.appendChild(dragPlaceholder);
+      animateReorder(beforeRects);
+    };
+
+    const startPointerDrag = (event: PointerEvent) => {
+      if (!isEditing() || !handleBlock || draggedBlock || event.button !== 0) return;
+
+      const block = handleBlock;
+      const rect = block.getBoundingClientRect();
+      if (rect.height < 1) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      const computed = window.getComputedStyle(block);
+      dragSavedStyle = {
+        position: block.style.position,
+        left: block.style.left,
+        top: block.style.top,
+        width: block.style.width,
+        margin: block.style.margin,
+        transform: block.style.transform,
+        zIndex: block.style.zIndex,
+        pointerEvents: block.style.pointerEvents,
+        boxSizing: block.style.boxSizing,
+      };
+      dragPointerId = event.pointerId;
+      dragStartX = event.clientX;
+      dragStartY = event.clientY;
+      draggedBlock = block;
+      blockDragActive = true;
+
+      dragPlaceholder = document.createElement('div');
+      dragPlaceholder.className = 'block-placeholder';
+      dragPlaceholder.setAttribute('aria-hidden', 'true');
+      dragPlaceholder.contentEditable = 'false';
+      dragPlaceholder.style.height = `${rect.height}px`;
+      dragPlaceholder.style.margin = `${parseFloat(computed.marginTop) || 0}px 0 ${parseFloat(computed.marginBottom) || 0}px`;
+      bodyEl.insertBefore(dragPlaceholder, block);
+
+      block.style.position = 'fixed';
+      block.style.left = `${rect.left}px`;
+      block.style.top = `${rect.top}px`;
+      block.style.width = `${rect.width}px`;
+      block.style.margin = '0';
+      block.style.transform = 'translate(0px, 0px)';
+      block.style.zIndex = '70';
+      block.style.pointerEvents = 'none';
+      block.style.boxSizing = 'border-box';
+      block.classList.add('is-dragging');
+      blockHandle.classList.add('is-dragging');
+      blockTools.hidden = false;
+      try {
+        blockHandle.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events (and a few embedded browsers) have no
+        // active pointer to capture; the handle still receives the moves.
+      }
+      positionHandle();
+    };
+
+    const movePointerDrag = (event: PointerEvent) => {
+      if (!draggedBlock || dragPointerId !== event.pointerId) return;
+      event.preventDefault();
+      draggedBlock.style.transform = `translate(${event.clientX - dragStartX}px, ${event.clientY - dragStartY}px)`;
+      movePlaceholder(event.clientY);
+      positionHandle();
+    };
+
+    const finishPointerDrag = (event?: PointerEvent) => {
+      if (!draggedBlock) return;
+      if (event && dragPointerId !== event.pointerId) return;
+      event?.preventDefault();
+
+      const block = draggedBlock;
+      const fromRect = block.getBoundingClientRect();
+      cancelReorderAnimations();
+      const beforeRects = capturePositions();
+
+      if (dragPlaceholder?.parentNode) {
+        dragPlaceholder.parentNode.insertBefore(block, dragPlaceholder);
+        dragPlaceholder.remove();
+      }
+      dragPlaceholder = null;
+
+      if (dragSavedStyle) {
+        block.style.position = dragSavedStyle.position;
+        block.style.left = dragSavedStyle.left;
+        block.style.top = dragSavedStyle.top;
+        block.style.width = dragSavedStyle.width;
+        block.style.margin = dragSavedStyle.margin;
+        block.style.transform = dragSavedStyle.transform;
+        block.style.zIndex = dragSavedStyle.zIndex;
+        block.style.pointerEvents = dragSavedStyle.pointerEvents;
+        block.style.boxSizing = dragSavedStyle.boxSizing;
+        dragSavedStyle = null;
+      }
+
+      block.classList.remove('is-dragging');
+      blockHandle.classList.remove('is-dragging');
+      draggedBlock = null;
+      dragPointerId = null;
+      blockDragActive = false;
+      handleBlock = block;
+      animateReorder(beforeRects);
+
+      const toRect = block.getBoundingClientRect();
+      if (!prefersReducedMotion()) {
+        const deltaX = fromRect.left - toRect.left;
+        const deltaY = fromRect.top - toRect.top;
+        if (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1) {
+          block.animate(
+            [
+              { transform: `translate(${deltaX}px, ${deltaY}px)` },
+              { transform: 'translate(0px, 0px)' },
+            ],
+            { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          );
+        }
+      }
+
+      blockTools.hidden = false;
+      positionHandle();
+      schedule();
+    };
+
+    blockHandle.addEventListener('pointerdown', startPointerDrag);
+    blockHandle.addEventListener('pointermove', movePointerDrag);
+    blockHandle.addEventListener('pointerup', finishPointerDrag);
+    blockHandle.addEventListener('pointercancel', finishPointerDrag);
+    blockHandle.addEventListener('lostpointercapture', () => finishPointerDrag());
 
     // The handle sits in the left gutter, outside the text box. Track the
     // pointer on the whole article so moving from a row to the handle does not
@@ -2026,62 +2216,6 @@ export function initNoteEditor(article: HTMLElement) {
       if (handleBlock) removeBlock(handleBlock);
     });
 
-    blockHandle.addEventListener('dragstart', (event) => {
-      if (!isEditing() || !handleBlock) {
-        event.preventDefault();
-        return;
-      }
-
-      draggedBlock = handleBlock;
-      draggedBlock.classList.add('is-dragging');
-      blockHandle.classList.add('is-dragging');
-      if (event.dataTransfer) {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', 'block');
-      }
-      window.requestAnimationFrame(() => {
-        blockTools.hidden = true;
-      });
-    });
-
-    blockHandle.addEventListener('dragend', endDrag);
-
-    bodyEl.addEventListener('dragover', (event) => {
-      if (!draggedBlock) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-
-      let target = topLevelOfNode(event.target as Node);
-      if (!target) target = bodyEl.lastElementChild as HTMLElement | null;
-      if (!target || target === draggedBlock) {
-        clearDropMarks();
-        return;
-      }
-
-      const rect = target.getBoundingClientRect();
-      markDropTarget(target, event.clientY < rect.top + rect.height / 2);
-    });
-
-    bodyEl.addEventListener('drop', (event) => {
-      if (!draggedBlock) return;
-      event.preventDefault();
-      const block = draggedBlock;
-      const target = dropTarget;
-      const before = dropBefore;
-
-      if (target && target !== block && target.isConnected) {
-        const beforeRects = new Map<HTMLElement, DOMRect>();
-        for (const child of Array.from(bodyEl.children) as HTMLElement[]) {
-          beforeRects.set(child, child.getBoundingClientRect());
-        }
-        if (before) target.before(block);
-        else target.after(block);
-        animateReorder(beforeRects);
-        schedule();
-      }
-
-      endDrag();
-    });
 
     window.addEventListener('scroll', positionHandle, { passive: true });
     window.addEventListener('resize', positionHandle);
@@ -2314,12 +2448,216 @@ export function initNoteEditor(article: HTMLElement) {
       selection.addRange(after);
     };
 
+    const rubyPopover = article.querySelector<HTMLElement>('[data-ruby-popover]');
+    const rubyInput = article.querySelector<HTMLInputElement>('[data-ruby-input]');
+    const rubyApply = article.querySelector<HTMLButtonElement>('[data-ruby-apply]');
+    const rubyRemove = article.querySelector<HTMLButtonElement>('[data-ruby-remove]');
+    const rubyError = article.querySelector<HTMLElement>('[data-ruby-error]');
+    let rubyRange: Range | null = null;
+    let rubyTarget: HTMLElement | null = null;
+
+    const rubyAtRange = (range: Range): HTMLElement | null => {
+      const startNode = range.startContainer;
+      const startElement = startNode instanceof HTMLElement ? startNode : (startNode.parentElement ?? null);
+      const endNode = range.endContainer;
+      const endElement = endNode instanceof HTMLElement ? endNode : (endNode.parentElement ?? null);
+      if (!startElement || !endElement || !bodyEl.contains(startElement)) return null;
+      if (startElement.closest('rt, rp, pre, code')) return null;
+      const ruby = startElement.closest<HTMLElement>('ruby');
+      if (!ruby || !bodyEl.contains(ruby) || !range.intersectsNode(ruby)) return null;
+      return endElement.closest('ruby') === ruby ? ruby : null;
+    };
+
+    const positionRubyPopup = () => {
+      if (!rubyRange || !rubyPopover) return;
+      const rect = rubyRange.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      const width = rubyPopover.offsetWidth || 248;
+      const height = rubyPopover.offsetHeight || 112;
+      const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
+      let top = rect.bottom + 8;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 8);
+      rubyPopover.style.left = `${left}px`;
+      rubyPopover.style.top = `${top}px`;
+    };
+
+    const focusBodyAt = (range: Range) => {
+      bodyEl.focus({ preventScroll: true });
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    };
+
+    const closeRubyPopover = (restoreSelection = false) => {
+      if (!rubyPopover) return;
+      rubyPopover.hidden = true;
+      if (rubyError) rubyError.textContent = '';
+      if (restoreSelection && rubyRange) {
+        focusBodyAt(rubyRange);
+      }
+      rubyRange = null;
+      rubyTarget = null;
+    };
+
+    const showRubyError = (message: string) => {
+      if (rubyError) rubyError.textContent = message;
+    };
+
+    const openRubyPopover = () => {
+      if (!rubyPopover || !rubyInput || !rubyApply || !rubyRemove) return;
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+
+      const range = selection.getRangeAt(0);
+      if (!bodyEl.contains(range.commonAncestorContainer) || slashOpen || !range.toString().trim()) return;
+      const node = range.startContainer;
+      const element = node instanceof HTMLElement ? node : (node.parentElement ?? null);
+      if (element?.closest('pre, code')) {
+        setStatus('Ruby readings work on normal text, not code.', 'error');
+        return;
+      }
+      if (element?.closest('rt, rp')) {
+        setStatus('Select the base text to change its reading.', 'error');
+        return;
+      }
+
+      const startRuby = element?.closest('ruby') ?? null;
+      rubyTarget = rubyAtRange(range);
+      if (startRuby && !rubyTarget) {
+        setStatus('Select the whole base text to change its reading.', 'error');
+        return;
+      }
+
+      rubyRange = range.cloneRange();
+      rubyInput.value = rubyTarget?.querySelector('rt')?.textContent?.trim() ?? '';
+      rubyRemove.hidden = !rubyTarget;
+      if (rubyError) rubyError.textContent = '';
+      rubyApply.disabled = !rubyInput.value.trim();
+      rubyPopover.hidden = false;
+      positionRubyPopup();
+      rubyInput.focus({ preventScroll: true });
+      rubyInput.select();
+    };
+
+    const applyRuby = () => {
+      if (!isEditing() || !rubyRange || !rubyInput) return;
+      if (!rubyRange.startContainer.isConnected || !bodyEl.contains(rubyRange.commonAncestorContainer)) {
+        closeRubyPopover();
+        return;
+      }
+      const reading = rubyInput.value.trim();
+      if (!reading) {
+        showRubyError('Enter a reading first.');
+        rubyInput.focus();
+        return;
+      }
+
+      if (rubyTarget?.isConnected) {
+        let rt = rubyTarget.querySelector<HTMLElement>('rt');
+        if (!rt) {
+          rt = document.createElement('rt');
+          rubyTarget.appendChild(rt);
+        }
+        rt.textContent = reading;
+        rt.setAttribute('contenteditable', 'false');
+        const after = document.createRange();
+        after.setStartAfter(rubyTarget);
+        after.collapse(true);
+        focusBodyAt(after);
+      } else {
+        const base = rubyRange.cloneContents();
+        if (base.querySelector('p, div, li, ul, ol, table, pre, blockquote, h1, h2, h3, h4, h5, h6, hr, br, img, ruby, rt')) {
+          showRubyError('Select text inside one paragraph, without another reading.');
+          return;
+        }
+
+        const ruby = document.createElement('ruby');
+        ruby.appendChild(rubyRange.extractContents());
+        const rt = document.createElement('rt');
+        rt.textContent = reading;
+        rt.setAttribute('contenteditable', 'false');
+        ruby.appendChild(rt);
+        rubyRange.insertNode(ruby);
+
+        const after = document.createRange();
+        after.setStartAfter(ruby);
+        after.collapse(true);
+        focusBodyAt(after);
+        sealRuby();
+      }
+
+      closeRubyPopover();
+      schedule();
+      updateBubble();
+    };
+
+    const removeRuby = () => {
+      if (!isEditing() || !rubyTarget?.isConnected) return;
+      const ruby = rubyTarget;
+      const parent = ruby.parentNode ?? bodyEl;
+      const base = Array.from(ruby.childNodes).filter(
+        (node) => node.nodeName !== 'RT' && node.nodeName !== 'RP',
+      );
+      const last = base[base.length - 1] ?? null;
+      ruby.replaceWith(...base);
+      const after = document.createRange();
+      if (last?.isConnected) after.setStartAfter(last);
+      else {
+        after.selectNodeContents(parent);
+        after.collapse(false);
+      }
+      after.collapse(true);
+      focusBodyAt(after);
+      closeRubyPopover();
+      schedule();
+      updateBubble();
+    };
+
+    rubyInput?.addEventListener('input', () => {
+      if (rubyApply) rubyApply.disabled = !rubyInput.value.trim();
+      if (rubyError) rubyError.textContent = '';
+    });
+
+    rubyInput?.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        applyRuby();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeRubyPopover(true);
+      }
+    });
+
+    rubyApply?.addEventListener('click', applyRuby);
+    rubyRemove?.addEventListener('click', removeRuby);
+
+    document.addEventListener('mousedown', (event) => {
+      if (!rubyPopover || rubyPopover.hidden) return;
+      const target = event.target as Node;
+      if (rubyPopover.contains(target) || bubble?.contains(target)) return;
+      closeRubyPopover();
+    });
+
+    window.addEventListener('scroll', () => {
+      if (rubyPopover && !rubyPopover.hidden) positionRubyPopup();
+    }, { passive: true });
+    window.addEventListener('resize', positionRubyPopup);
+
     bubble?.addEventListener('mousedown', (event) => event.preventDefault());
 
     bubble?.querySelectorAll<HTMLButtonElement>('[data-command]').forEach((button) => {
       button.addEventListener('click', () => {
         if (!isEditing()) return;
         const command = button.dataset.command;
+        if (command === 'ruby') {
+          openRubyPopover();
+          return;
+        }
+
+        if (rubyPopover && !rubyPopover.hidden) closeRubyPopover(true);
         bodyEl.focus();
 
         if (command === 'bold' || command === 'italic') {
@@ -2391,8 +2729,10 @@ export function initNoteEditor(article: HTMLElement) {
       if (editing) {
         ensureEditableBody();
         wrapBareText();
+        sealRuby();
         resetIdleRefresh();
       } else {
+        closeRubyPopover();
         window.clearTimeout(idleTimer);
         clearEmptySeed();
       }

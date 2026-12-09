@@ -1,3 +1,4 @@
+import { DOWNLOAD_FORMATS, contentTypes, exportDocument } from './document-export.mjs';
 import { renderMarkdown } from './markdown-render.mjs';
 import { mergeText, mergeTitle } from '../lib/text-merge.mjs';
 import {
@@ -365,20 +366,33 @@ async function data() {
   return { ok: true, subjects, pages, notes };
 }
 
-function downloadNote(note) {
-  const title = string(note.title).replace(/\s+/g, ' ') || 'Untitled';
-  const body = String(note.body ?? '').replace(/\r\n/g, '\n').trim();
-  const filename = string(note.slug)
-    .replace(/\//g, '-')
-    .replace(/[^a-z0-9._-]+/gi, '-') || 'note';
+const downloadFormat = (value) => {
+  const format = string(value).toLowerCase() || 'md';
+  return DOWNLOAD_FORMATS.has(format) ? format : '';
+};
 
-  return new Response(`# ${title}\n\n${body}\n`, {
+const downloadFilename = (value) =>
+  string(value)
+    .replace(/\//g, '-')
+    .replace(/\.(md|pdf|docx)$/i, '')
+    .replace(/[^a-z0-9._-]+/gi, '-')
+    .replace(/^-+|-+$/g, '') || 'note';
+
+async function downloadResponse(markdown, format, filename) {
+  const data = await exportDocument(markdown, format);
+  return new Response(data, {
     headers: {
-      'content-type': 'text/markdown; charset=utf-8',
-      'content-disposition': `attachment; filename="${filename}.md"`,
+      'content-type': contentTypes[format],
+      'content-disposition': `attachment; filename="${downloadFilename(filename)}.${format}"`,
       'cache-control': 'no-store',
     },
   });
+}
+
+function downloadNote(note, format) {
+  const title = string(note.title).replace(/\s+/g, ' ') || 'Untitled';
+  const body = String(note.body ?? '').replace(/\r\n/g, '\n').trim();
+  return downloadResponse(`# ${title}\n\n${body}\n`, format, note.slug);
 }
 
 export async function handleWikiApi({ request, env, pathname }) {
@@ -397,14 +411,32 @@ export async function handleWikiApi({ request, env, pathname }) {
     }
 
     if (path === 'download') {
-      if (method !== 'GET') return bad('Method not allowed.', 405);
+      if (method === 'GET') {
+        const url = new URL(request.url);
+        const format = downloadFormat(url.searchParams.get('format'));
+        if (!format) return bad('Choose PDF, DOCX or MD.', 400);
 
-      const slug = string(new URL(request.url).searchParams.get('slug'));
-      if (!slug) return bad('A note slug is required.', 400);
+        const slug = string(url.searchParams.get('slug'));
+        if (!slug) return bad('A note slug is required.', 400);
 
-      const note = await getNote(slug);
-      if (!note || note.draft) return bad('That note does not exist.', 404);
-      return downloadNote(note);
+        const note = await getNote(slug);
+        if (!note || note.draft) return bad('That note does not exist.', 404);
+        return downloadNote(note, format);
+      }
+
+      if (method === 'POST') {
+        const payload = await readBody(request);
+        const format = downloadFormat(payload.format);
+        if (!format) return bad('Choose PDF, DOCX or MD.', 400);
+
+        const markdown = String(payload.markdown ?? '');
+        if (!markdown.trim()) return bad('There is nothing to download.', 400);
+        if (markdown.length > MAX_BODY_BYTES) return bad('That note is too large to download.', 413);
+
+        return downloadResponse(markdown, format, payload.filename || 'note');
+      }
+
+      return bad('Method not allowed.', 405);
     }
 
     if (method === 'GET') return bad('Method not allowed.', 405);
