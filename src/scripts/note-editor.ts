@@ -61,6 +61,15 @@ export function initNoteEditor(article: HTMLElement) {
   const breadcrumbTitle = article.querySelector<HTMLElement>('[data-breadcrumb-title]');
   let slug = article.dataset.slug ?? '';
   let newNote = article.dataset.new === 'true';
+  const normalizeVersion = (value: unknown) => {
+    if (!value) return '';
+    const date = new Date(String(value));
+    return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+  };
+  let baseSyncedAt = normalizeVersion(article.dataset.syncedAt);
+  let baseBody = '';
+  let baseTitle = '';
+  let editRevision = 0;
 
   if (titleEl && bodyEl && statusEl && (slug || newNote)) {
     // The icon map is large, so the picker is only loaded when it is clicked.
@@ -181,6 +190,77 @@ export function initNoteEditor(article: HTMLElement) {
 
     const readingTime = (words: number) => `${Math.max(1, Math.round(words / 220))} min read`;
 
+    type LatestNote = {
+      title: string;
+      body: string;
+      html: string;
+      icon: string;
+      updated?: string;
+      synced_at?: string;
+    };
+
+    const fetchLatest = async (): Promise<LatestNote | null> => {
+      if (!slug || newNote) return null;
+      const response = await fetch(`/api/notes?slug=${encodeURIComponent(slug)}`, {
+        cache: 'no-store',
+      });
+      if (!response.ok) return null;
+      const result = (await response.json().catch(() => ({}))) as { note?: LatestNote };
+      return result.note ?? null;
+    };
+
+    const applyLatest = (latest: LatestNote, announce = false) => {
+      const changed = normalizeVersion(latest.synced_at) !== baseSyncedAt;
+      titleEl.textContent = latest.title;
+      bodyEl.innerHTML = latest.html || '';
+      if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
+
+      baseBody = latest.body ?? '';
+      baseTitle = latest.title;
+      baseSyncedAt = normalizeVersion(latest.synced_at);
+      article.dataset.syncedAt = baseSyncedAt;
+      dirty = false;
+
+      if (readingEl) {
+        const words = (latest.body ?? '').split(/\s+/).filter(Boolean).length;
+        readingEl.textContent = readingTime(words);
+      }
+      if (updatedEl && latest.updated) {
+        const date = new Date(`${latest.updated}T00:00:00Z`);
+        updatedEl.textContent = `Updated ${date.toLocaleDateString('en-AU', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'UTC',
+        })}`;
+      }
+      if (breadcrumbTitle) breadcrumbTitle.textContent = latest.title;
+      const suffix = document.title.includes(' · ')
+        ? document.title.slice(document.title.lastIndexOf(' · '))
+        : ' · notes';
+      document.title = `${latest.title}${suffix}`;
+
+      if (announce && changed) setStatus('Latest version loaded', 'saved');
+    };
+
+    const refreshFromServer = async ({ announce = false } = {}) => {
+      if (!slug || newNote || saving || activeUploads > 0) return false;
+      // Never throw away text the person has not saved yet.
+      if (dirty) return false;
+
+      try {
+        const latest = await fetchLatest();
+        if (!latest) return false;
+        // A keystroke can land while the request is in flight; do not replace
+        // it with the older server copy.
+        if (dirty || saving || activeUploads > 0) return false;
+        applyLatest(latest, announce);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     const save = async () => {
       if (!dirty) return;
       // A slash command is transient editing UI, not page content: wait until
@@ -198,6 +278,7 @@ export function initNoteEditor(article: HTMLElement) {
       setStatus('Saving…', 'saving');
 
       wrapBareText();
+      const saveRevision = editRevision;
       const body = turndown.turndown(bodyEl.innerHTML).trim();
       const title = (titleEl.textContent ?? '').trim() || 'Untitled';
       const targetSlug = slug || slugify(title);
@@ -207,6 +288,9 @@ export function initNoteEditor(article: HTMLElement) {
         slug: targetSlug,
         originalSlug: slug,
         overwrite: !newNote,
+        baseSyncedAt,
+        baseBody,
+        baseTitle,
         subject: article.dataset.subject ?? '',
         page: article.dataset.page ?? '',
         icon: noteIconInput?.value ?? 'FileText',
@@ -222,11 +306,53 @@ export function initNoteEditor(article: HTMLElement) {
         const result = (await response.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
+          code?: string;
           updated?: string;
           slug?: string;
+          synced_at?: string;
+          merged?: boolean;
+          title?: string;
+          body?: string;
+          html?: string;
         };
 
-        if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save.');
+        if (!response.ok || !result.ok) {
+          if (response.status === 409 && result.code === 'conflict') {
+            dirty = true;
+            setStatus('This note changed in the same place elsewhere. Your text is still here, and the newer version was not overwritten.', 'error');
+            return;
+          }
+          throw new Error(result.error || 'Could not save.');
+        }
+
+        const wasMerged = result.merged === true;
+        const canApplyMerge = saveRevision === editRevision;
+        const effectiveTitle = wasMerged ? result.title ?? payload.title : payload.title;
+        const effectiveBody = wasMerged ? result.body ?? body : body;
+        const savedVersion = normalizeVersion(result.synced_at);
+        if (savedVersion && canApplyMerge) {
+          baseSyncedAt = savedVersion;
+          article.dataset.syncedAt = savedVersion;
+        }
+        if (wasMerged && !canApplyMerge) {
+          dirty = true;
+        }
+        if (wasMerged && canApplyMerge && result.title && result.html) {
+          applyLatest(
+            {
+              title: result.title,
+              body: result.body ?? body,
+              html: result.html,
+              icon: noteIconInput?.value ?? 'FileText',
+              updated: result.updated,
+              synced_at: result.synced_at,
+            },
+            false,
+          );
+        } else if (!wasMerged) {
+          baseBody = effectiveBody;
+          baseTitle = effectiveTitle;
+        }
 
         if (newNote) {
           slug = result.slug || targetSlug;
@@ -236,16 +362,16 @@ export function initNoteEditor(article: HTMLElement) {
           window.history.replaceState(null, '', `/wiki/${slug}`);
         }
 
-        const words = body.split(/\s+/).filter(Boolean).length;
+        const words = effectiveBody.split(/\s+/).filter(Boolean).length;
         if (readingEl) readingEl.textContent = readingTime(words);
-        if (breadcrumbTitle) breadcrumbTitle.textContent = payload.title;
+        if (breadcrumbTitle) breadcrumbTitle.textContent = effectiveTitle;
 
         const suffix = document.title.includes(' · ')
           ? document.title.slice(document.title.lastIndexOf(' · '))
           : ' · notes';
-        document.title = `${payload.title}${suffix}`;
+        document.title = `${effectiveTitle}${suffix}`;
         document.querySelectorAll<HTMLElement>(`a[href="/wiki/${slug}"] .subpage-title`).forEach((element) => {
-          element.textContent = payload.title;
+          element.textContent = effectiveTitle;
         });
         if (updatedEl && result.updated) {
           const date = new Date(`${result.updated}T00:00:00Z`);
@@ -269,7 +395,11 @@ export function initNoteEditor(article: HTMLElement) {
           iconEl.replaceChildren(clone);
         }
 
-        setStatus('Saved', 'saved');
+        if (wasMerged && !canApplyMerge) {
+          setStatus('Saved newer changes; syncing your latest edit…', 'saving');
+        } else {
+          setStatus(wasMerged ? 'Saved and synced newer changes' : 'Saved', 'saved');
+        }
       } catch (error) {
         dirty = true;
         setStatus(error instanceof Error ? `Not saved — ${error.message}` : 'Not saved', 'error');
@@ -284,6 +414,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     const schedule = () => {
       if (!isEditing()) return;
+      editRevision += 1;
       dirty = true;
       window.clearTimeout(timer);
       if (!slashOpen && !slashPending) timer = window.setTimeout(() => void save(), 800);
@@ -292,6 +423,19 @@ export function initNoteEditor(article: HTMLElement) {
     const flush = () => {
       window.clearTimeout(timer);
       void save();
+    };
+
+    const IDLE_REFRESH_MS = 45_000;
+    let idleTimer: number | undefined;
+
+    const resetIdleRefresh = () => {
+      window.clearTimeout(idleTimer);
+      if (!isEditing()) return;
+      idleTimer = window.setTimeout(() => {
+        // Only pull a newer copy while there are no local changes to protect.
+        if (dirty || saving || activeUploads > 0) return;
+        void refreshFromServer({ announce: true });
+      }, IDLE_REFRESH_MS);
     };
 
     /* -- caret and block helpers ------------------------------------------ */
@@ -1586,6 +1730,7 @@ export function initNoteEditor(article: HTMLElement) {
       }
 
       if (handleBlock) positionHandle();
+      resetIdleRefresh();
       schedule();
     });
 
@@ -1688,7 +1833,10 @@ export function initNoteEditor(article: HTMLElement) {
     }
 
     for (const element of [titleEl]) {
-      element?.addEventListener('input', schedule);
+      element?.addEventListener('input', () => {
+        resetIdleRefresh();
+        schedule();
+      });
       element?.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') event.preventDefault();
       });
@@ -1700,7 +1848,12 @@ export function initNoteEditor(article: HTMLElement) {
     // away without touching the content.
     article.addEventListener('note:editable', (event) => {
       const editing = Boolean((event as CustomEvent<boolean>).detail);
-      if (editing) wrapBareText();
+      if (editing) {
+        wrapBareText();
+        resetIdleRefresh();
+      } else {
+        window.clearTimeout(idleTimer);
+      }
       bodyEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {
         checkbox.disabled = !editing;
       });
@@ -1731,5 +1884,15 @@ export function initNoteEditor(article: HTMLElement) {
     });
 
     window.addEventListener('pagehide', flush);
+
+    if (isEditing()) resetIdleRefresh();
+
+    return {
+      refresh: (options?: { announce?: boolean }) => refreshFromServer(options),
+    };
   }
+
+  return {
+    refresh: async () => false,
+  };
 }

@@ -131,7 +131,8 @@ export async function getNote(slug) {
   await ensureSchema();
   const rows = await client`
     SELECT slug, title, description, tags, subject, page, section, icon,
-           body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, draft
+           body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, draft,
+           synced_at
     FROM notes
     WHERE slug = ${slug}
     LIMIT 1
@@ -145,14 +146,16 @@ export async function listNotes({ includeDrafts = false } = {}) {
   if (includeDrafts) {
     return client`
       SELECT slug, title, description, tags, subject, page, section, icon,
-             body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, draft
+             body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, draft,
+             synced_at
       FROM notes
       ORDER BY sort_order ASC, title ASC
     `;
   }
   return client`
     SELECT slug, title, description, tags, subject, page, section, icon,
-           body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, draft
+           body, to_char(updated, 'YYYY-MM-DD') AS updated, sort_order, draft,
+           synced_at
     FROM notes
     WHERE draft = false
     ORDER BY sort_order ASC, title ASC

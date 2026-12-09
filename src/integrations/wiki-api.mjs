@@ -1,3 +1,5 @@
+import { renderMarkdown } from './markdown-render.mjs';
+import { mergeText, mergeTitle } from '../lib/text-merge.mjs';
 import {
   configure,
   getNote,
@@ -101,7 +103,7 @@ function pageIdFrom(value) {
 }
 
 async function saveNote(payload) {
-  const title = string(payload.title).slice(0, MAX_TITLE);
+  let title = string(payload.title).slice(0, MAX_TITLE);
   if (!title) throw Object.assign(new Error('A title is required.'), { status: 400 });
 
   const requested = string(payload.slug);
@@ -139,7 +141,41 @@ async function saveNote(payload) {
     );
   }
 
-  const body = String(payload.body ?? '');
+  let body = String(payload.body ?? '');
+
+  // Do not let an old edit pane overwrite a newer save. The client sends the
+  // version it loaded; a mismatch means another tab (or person) saved first.
+  // When that happens, merge both sets of edits instead of choosing a side.
+  const baseSyncedAt = string(payload.baseSyncedAt);
+  let merged = false;
+  if (existing && baseSyncedAt) {
+    const current = existing.synced_at ? new Date(existing.synced_at).getTime() : NaN;
+    const base = new Date(baseSyncedAt).getTime();
+    if (Number.isFinite(current) && Number.isFinite(base) && current !== base) {
+      const baseBody = String(payload.baseBody ?? '');
+      const baseTitle = String(payload.baseTitle ?? '');
+      if (!baseBody) {
+        throw Object.assign(
+          new Error('This note changed elsewhere. Reload the latest version before saving.'),
+          { status: 409, code: 'conflict' },
+        );
+      }
+
+      const bodyMerge = mergeText(baseBody, body, existing.body ?? '');
+      const titleMerge = mergeTitle(baseTitle, title, existing.title ?? '');
+      if (bodyMerge.conflict || titleMerge.conflict) {
+        throw Object.assign(
+          new Error('This note changed in the same place elsewhere. Your text was not saved.'),
+          { status: 409, code: 'conflict' },
+        );
+      }
+
+      body = bodyMerge.text;
+      title = titleMerge.title;
+      merged = true;
+    }
+  }
+
   if (body.length > MAX_BODY_BYTES) {
     throw Object.assign(new Error('That note is too large to save.'), { status: 413 });
   }
@@ -173,7 +209,21 @@ async function saveNote(payload) {
     draft: Boolean(existing?.draft),
   });
 
-  return { ok: true, slug, updated };
+  const saved = await getNote(slug);
+  return {
+    ok: true,
+    slug,
+    updated: saved?.updated ?? updated,
+    synced_at: saved?.synced_at ?? null,
+    ...(merged
+      ? {
+          merged: true,
+          title: saved?.title ?? title,
+          body: saved?.body ?? body,
+          html: renderMarkdown(saved?.body ?? body),
+        }
+      : { merged: false }),
+  };
 }
 
 async function createSubject(payload) {
@@ -366,6 +416,7 @@ export async function handleWikiApi({ request, env, pathname }) {
           status >= 500
             ? 'The wiki could not complete that request. Try again.'
             : error?.message ?? 'Could not save that.',
+        ...(error?.code ? { code: error.code } : {}),
       },
       status,
     );

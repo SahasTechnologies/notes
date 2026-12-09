@@ -14,6 +14,8 @@ export type WikiPage = {
   /** Lucide icon name */
   icon: string;
   updated?: Date;
+  /** Server write version used to detect stale editors. */
+  syncedAt?: string;
   order: number;
   body: string;
 };
@@ -33,6 +35,7 @@ async function load(): Promise<WikiPage[]> {
       section: row.section ?? undefined,
       icon: row.icon || 'FileText',
       updated: row.updated ? new Date(`${row.updated}T00:00:00Z`) : undefined,
+      syncedAt: row.synced_at ? new Date(row.synced_at).toISOString() : undefined,
       order: Number.isFinite(Number(row.sort_order)) ? Number(row.sort_order) : 100,
       body: row.body ?? '',
     }))

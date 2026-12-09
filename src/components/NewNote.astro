@@ -29,6 +29,7 @@ const title = page ? `New note · ${page.name}` : `New note · ${subject.name}`;
     data-slug=""
     data-subject={subject.id}
     data-page={page?.id ?? ''}
+    data-synced-at=""
     data-editable="true"
     style={subject.style}
   >

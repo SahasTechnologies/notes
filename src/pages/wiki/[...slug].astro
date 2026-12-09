@@ -41,6 +41,7 @@ const updated = note.updated;
     data-slug={note.id}
     data-subject={subjectId}
     data-page={pageId}
+    data-synced-at={note.syncedAt ?? ''}
     data-editable="false"
     style={subject?.style}
   >
@@ -131,6 +132,7 @@ const updated = note.updated;
   const fields = article ? Array.from(article.querySelectorAll<HTMLElement>('[data-edit-field]')) : [];
   let loaded = false;
   let loading = false;
+  let editor: { refresh: (options?: { announce?: boolean }) => Promise<boolean> } | null = null;
 
   const applyEditing = (editing: boolean) => {
     if (!article || !button) return;
@@ -160,7 +162,7 @@ const updated = note.updated;
 
       try {
         const { initNoteEditor } = await import('../../scripts/note-editor');
-        initNoteEditor(article);
+        editor = initNoteEditor(article);
         loaded = true;
       } catch {
         const status = article.querySelector<HTMLElement>('[data-status]');
@@ -175,6 +177,14 @@ const updated = note.updated;
 
       button.disabled = false;
       loading = false;
+    }
+
+    // Always start editing from the server's current copy. This catches a
+    // change made in another tab before the first keystroke can overwrite it.
+    if (editor) {
+      button.disabled = true;
+      await editor.refresh({ announce: true });
+      button.disabled = false;
     }
 
     applyEditing(true);
