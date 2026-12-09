@@ -1,5 +1,8 @@
 import hljs from 'highlight.js/lib/common';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ChevronDown,
   ChevronRight,
   Code,
@@ -16,7 +19,9 @@ import {
   Minus,
   Table,
   TextQuote,
+  Trash2,
   Type,
+  Upload,
   type IconNode,
 } from 'lucide';
 import TurndownService from 'turndown';
@@ -103,7 +108,51 @@ export function initNoteEditor(article: HTMLElement) {
       emDelimiter: '_',
       strongDelimiter: '**',
     });
+    const cleanImageBlock = (block: HTMLElement) => {
+      const clone = block.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.image-resize-handles').forEach((handle) => handle.remove());
+      clone.classList.remove('is-image-selected', 'is-uploading', 'is-upload');
+      clone.removeAttribute('contenteditable');
+      clone.removeAttribute('tabindex');
+      clone.removeAttribute('data-upload');
+      const frame = clone.querySelector('.image-frame');
+      if (frame) frame.replaceWith(...Array.from(frame.childNodes));
+      clone.querySelectorAll('img').forEach((image) => {
+        image.removeAttribute('draggable');
+        image.removeAttribute('loading');
+      });
+      return clone.querySelector('img') ? clone.outerHTML : '';
+    };
+
+    const cleanTable = (table: HTMLElement) => {
+      const clone = table.cloneNode(true) as HTMLElement;
+      clone.removeAttribute('contenteditable');
+      clone.removeAttribute('class');
+      clone.querySelectorAll('th, td').forEach((cell) => {
+        cell.classList.remove('is-cell-selected');
+        cell.removeAttribute('class');
+        cell.removeAttribute('contenteditable');
+        cell.removeAttribute('data-placeholder');
+      });
+      return clone.outerHTML;
+    };
+
+    // Image alignment and width, and per-cell table colours, have no plain
+    // Markdown syntax. Keep those blocks as safe HTML so they round-trip.
+    turndown.addRule('imageBlock', {
+      filter: (node) => node.nodeName === 'DIV' && node.classList.contains('image-block'),
+      replacement: (_content, node) => {
+        const html = cleanImageBlock(node as HTMLElement);
+        return html ? `\n\n${html}\n\n` : '';
+      },
+    });
     turndown.use(gfm);
+    // Add this after the GFM plugin, or its Markdown table rule wins and the
+    // cell colours are lost on save.
+    turndown.addRule('tableHtml', {
+      filter: ['table'],
+      replacement: (_content, node) => `\n\n${cleanTable(node as HTMLElement)}\n\n`,
+    });
     turndown.remove(['script', 'style']);
 
     // A toggle is a <details> element in Markdown too, so keep the HTML whole.
@@ -213,6 +262,8 @@ export function initNoteEditor(article: HTMLElement) {
       const changed = normalizeVersion(latest.synced_at) !== baseSyncedAt;
       titleEl.textContent = latest.title;
       bodyEl.innerHTML = latest.html || '';
+      upgradeImages();
+      syncImageBaseline();
       if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
 
       baseBody = latest.body ?? '';
@@ -279,6 +330,7 @@ export function initNoteEditor(article: HTMLElement) {
 
       wrapBareText();
       const saveRevision = editRevision;
+      const imagesBeforeSave = new Set(imageUrls);
       const body = turndown.turndown(bodyEl.innerHTML).trim();
       const title = (titleEl.textContent ?? '').trim() || 'Untitled';
       const targetSlug = slug || slugify(title);
@@ -393,6 +445,19 @@ export function initNoteEditor(article: HTMLElement) {
           clone.setAttribute('height', '26');
           clone.setAttribute('stroke-width', '1.7');
           iconEl.replaceChildren(clone);
+        }
+
+        // A normal save is safe to clean up even if the person typed while it
+        // was in flight, as long as the saved body and the live body both no
+        // longer show the image. A deferred merge is not safe: the server copy
+        // may still contain the image until the next sync applies it.
+        if (canApplyMerge || !wasMerged) {
+          const currentImages = collectImageUrls();
+          const removedImages = [...imagesBeforeSave].filter(
+            (url) => !currentImages.has(url) && !body.includes(url),
+          );
+          imageUrls = currentImages;
+          for (const url of removedImages) void deleteImageFromHost(url);
         }
 
         if (wasMerged && !canApplyMerge) {
@@ -903,8 +968,9 @@ export function initNoteEditor(article: HTMLElement) {
 
     const IMAGE_HOST = 'https://imgpush.shimpi.dev';
     const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
-    let pendingImage: HTMLElement | null = null;
     let activeUploads = 0;
+    let selectedImage: HTMLElement | null = null;
+    let imageUrls = new Set<string>();
 
     const imageInput = document.createElement('input');
     imageInput.type = 'file';
@@ -935,57 +1001,312 @@ export function initNoteEditor(article: HTMLElement) {
         imageInput.click();
       });
 
-    const uploadImage = async (placeholder: HTMLElement) => {
-      // Guard the placeholder from the moment the file picker opens. Otherwise
-      // an autosave can write "Choose an image…" into the note.
+    const imageUploadButton = () => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'image-upload-button';
+      button.contentEditable = 'false';
+      const icon = createElement(Upload);
+      icon.setAttribute('width', '15');
+      icon.setAttribute('height', '15');
+      icon.setAttribute('stroke-width', '1.9');
+      icon.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = 'Upload image';
+      button.append(icon, label);
+      return button;
+    };
+
+    const makeUploadBlock = () => {
+      const block = document.createElement('div');
+      block.className = 'image-block is-upload';
+      block.dataset.align = 'center';
+      block.dataset.upload = 'true';
+      block.contentEditable = 'true';
+      block.appendChild(imageUploadButton());
+      return block;
+    };
+
+    const ensureUploadButton = (block: HTMLElement, error = '') => {
+      block.classList.add('is-upload');
+      block.classList.remove('is-image-selected', 'is-uploading');
+      block.dataset.upload = 'true';
+      block.replaceChildren(imageUploadButton());
+      if (error) {
+        const button = block.querySelector<HTMLButtonElement>('.image-upload-button');
+        if (button) {
+          button.classList.add('is-error');
+          button.querySelector('span')!.textContent = error;
+        }
+      }
+    };
+
+    const imageFrame = (block: HTMLElement) => {
+      const image = block.querySelector<HTMLImageElement>('img');
+      if (!image) return null;
+      let frame = block.querySelector<HTMLElement>('.image-frame');
+      if (!frame) {
+        frame = document.createElement('div');
+        frame.className = 'image-frame';
+        image.before(frame);
+        frame.appendChild(image);
+      }
+      return frame;
+    };
+
+    const startImageResize = (event: PointerEvent) => {
+      const handle = event.currentTarget as HTMLElement;
+      const block = handle.closest<HTMLElement>('.image-block');
+      const image = block?.querySelector<HTMLImageElement>('img');
+      if (!block || !image || !isEditing()) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      selectImage(block);
+
+      const rect = image.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const maxWidth = Math.max(80, bodyEl.clientWidth);
+
+      const move = (moveEvent: PointerEvent) => {
+        const width = Math.max(80, Math.min(maxWidth, Math.abs(moveEvent.clientX - center) * 2));
+        image.setAttribute('width', String(Math.round(width)));
+      };
+      const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', stop);
+        window.removeEventListener('pointercancel', stop);
+        schedule();
+        updateBubble();
+      };
+
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', stop, { once: true });
+      window.addEventListener('pointercancel', stop, { once: true });
+    };
+
+    const addResizeHandles = (block: HTMLElement) => {
+      const frame = imageFrame(block);
+      if (!frame) return;
+      frame.querySelectorAll('.image-resize-handles').forEach((handle) => handle.remove());
+
+      const handles = document.createElement('div');
+      handles.className = 'image-resize-handles';
+      handles.contentEditable = 'false';
+      for (const corner of ['nw', 'ne', 'sw', 'se']) {
+        const handle = document.createElement('button');
+        handle.type = 'button';
+        handle.className = 'image-resize-handle';
+        handle.dataset.corner = corner;
+        handle.setAttribute('aria-label', `Resize image from the ${corner} corner`);
+        handle.addEventListener('pointerdown', startImageResize);
+        handles.appendChild(handle);
+      }
+      frame.appendChild(handles);
+    };
+
+    const decorateImageBlock = (block: HTMLElement) => {
+      block.classList.add('image-block');
+      block.classList.remove('is-upload', 'is-uploading');
+      block.dataset.upload = 'false';
+      if (!block.dataset.align) block.dataset.align = 'center';
+      const image = block.querySelector<HTMLImageElement>('img');
+      if (!image) {
+        ensureUploadButton(block);
+        return;
+      }
+      image.draggable = false;
+      image.loading = 'lazy';
+      addResizeHandles(block);
+    };
+
+    const upgradeImages = () => {
+      for (const image of Array.from(bodyEl.querySelectorAll<HTMLImageElement>('img'))) {
+        const existing = image.closest<HTMLElement>('.image-block');
+        if (existing) {
+          decorateImageBlock(existing);
+          continue;
+        }
+
+        const parent = image.parentElement;
+        if (!parent) continue;
+        if (parent === bodyEl || (parent.tagName === 'P' && parent.children.length === 1 && !(parent.textContent ?? '').trim())) {
+          const block = document.createElement('div');
+          block.className = 'image-block';
+          block.dataset.align = 'center';
+          if (parent === bodyEl) {
+            image.before(block);
+            block.appendChild(image);
+          } else {
+            parent.replaceWith(block);
+            block.appendChild(image);
+          }
+          decorateImageBlock(block);
+        }
+      }
+    };
+
+    const collectImageUrls = () =>
+      new Set(
+        Array.from(bodyEl.querySelectorAll<HTMLImageElement>('img'))
+          .map((image) => image.src)
+          .filter((src) => src.startsWith(`${IMAGE_HOST}/`)),
+      );
+
+    const syncImageBaseline = () => {
+      imageUrls = collectImageUrls();
+    };
+
+    const selectImage = (block: HTMLElement) => {
+      if (!isEditing()) return;
+      if (selectedImage && selectedImage !== block) selectedImage.classList.remove('is-image-selected');
+      selectedImage = block;
+      block.classList.add('is-image-selected');
+      bodyEl.focus({ preventScroll: true });
+      updateBubble();
+    };
+
+    const clearImageSelection = () => {
+      if (selectedImage) selectedImage.classList.remove('is-image-selected');
+      selectedImage = null;
+      updateBubble();
+    };
+
+    const setImageAlign = (align: string) => {
+      if (!selectedImage || !isEditing()) return;
+      selectedImage.dataset.align = align;
+      schedule();
+      updateBubble();
+    };
+
+    const deleteImageFromHost = async (url: string) => {
+      if (!url.startsWith(`${IMAGE_HOST}/`)) return;
+      try {
+        await fetch('/api/images/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+          keepalive: true,
+        });
+      } catch {
+        // The note is already saved; a failed cleanup must not undo the edit.
+      }
+    };
+
+    const removeImage = (block: HTMLElement) => {
+      const image = block.querySelector<HTMLImageElement>('img');
+      if (image) imageUrls.add(image.src);
+      selectedImage = null;
+      ensureUploadButton(block);
+      block.tabIndex = -1;
+      block.focus({ preventScroll: true });
+
+      // A contenteditable=false button is not a caret target. Put a real text
+      // node after it so the next Backspace is handled by this block, not by
+      // the paragraph below it.
+      const caret = document.createTextNode('\u200b');
+      block.appendChild(caret);
+      const range = document.createRange();
+      range.setStart(caret, 1);
+      range.collapse(true);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      block.scrollIntoView({ block: 'nearest' });
+
+      schedule();
+      updateBubble();
+    };
+
+    const removeBlock = (block: HTMLElement) => {
+      if (block.classList.contains('image-block') && block.querySelector('img')) {
+        removeImage(block);
+        return;
+      }
+      block.remove();
+      if (!bodyEl.children.length) {
+        const paragraph = emptyParagraph();
+        bodyEl.appendChild(paragraph);
+        placeCaret(paragraph);
+      }
+      if (selectedImage === block) selectedImage = null;
+      hideHandle();
+      schedule();
+      updateBubble();
+    };
+
+    const uploadImage = async (block: HTMLElement) => {
+      if (!block.isConnected || !isEditing()) return;
       activeUploads += 1;
+      block.classList.add('is-uploading');
+      const button = block.querySelector<HTMLButtonElement>('.image-upload-button');
+      if (button) {
+        button.disabled = true;
+        button.querySelector('span')!.textContent = 'Uploading…';
+      }
       let inserted = false;
 
       try {
         const file = await pickImage();
-        if (!placeholder.isConnected) return;
+        if (!block.isConnected) return;
         if (!file) {
-          placeholder.remove();
+          ensureUploadButton(block);
           return;
         }
 
         if (file.size > IMAGE_MAX_BYTES) {
-          placeholder.textContent = 'That image is larger than 25 MB.';
-          placeholder.classList.add('is-error');
+          ensureUploadButton(block, 'That image is larger than 25 MB.');
           return;
         }
 
-        placeholder.textContent = 'Uploading image…';
         const form = new FormData();
         form.append('file', file);
         const response = await fetch(`${IMAGE_HOST}/`, { method: 'POST', body: form });
         const result = (await response.json().catch(() => ({}))) as { filename?: string };
         if (!response.ok || !result.filename) throw new Error('The image server did not accept the file.');
 
-        if (!placeholder.isConnected) return;
-        const paragraph = document.createElement('p');
+        if (!block.isConnected) return;
         const image = document.createElement('img');
         image.src = `${IMAGE_HOST}/${result.filename}`;
         image.alt = file.name.replace(/\.[^.]+$/, '') || 'Image';
         image.loading = 'lazy';
-        paragraph.appendChild(image);
-        placeholder.replaceWith(paragraph);
+        block.replaceChildren(image);
+        decorateImageBlock(block);
+        imageUrls.add(image.src);
         inserted = true;
-        if (isEditing()) schedule();
+        selectImage(block);
+        schedule();
       } catch (error) {
-        placeholder.textContent =
-          error instanceof Error ? `Image upload failed: ${error.message}` : 'Image upload failed.';
-        placeholder.classList.add('is-error');
+        ensureUploadButton(block, error instanceof Error ? error.message : 'Upload failed. Try again.');
       } finally {
         activeUploads -= 1;
-        // If Done was pressed while the image was uploading, save the finished
-        // image instead of leaving it only on screen.
         if (inserted && !isEditing()) {
           dirty = true;
           void save();
         }
       }
     };
+
+    bodyEl.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const upload = target.closest<HTMLButtonElement>('.image-upload-button');
+      if (upload) {
+        event.preventDefault();
+        const block = upload.closest<HTMLElement>('.image-block');
+        if (block) void uploadImage(block);
+        return;
+      }
+
+      const image = target.closest<HTMLImageElement>('img');
+      const block = image?.closest<HTMLElement>('.image-block');
+      if (block) {
+        event.preventDefault();
+        selectImage(block);
+        return;
+      }
+
+      if (!target.closest('.image-block')) clearImageSelection();
+    });
 
     const menu = document.createElement('div');
     menu.className = 'slash-menu';
@@ -1397,12 +1718,8 @@ export function initNoteEditor(article: HTMLElement) {
         }
         case 'image': {
           const after = emptyParagraph();
-          const placeholder = document.createElement('p');
-          placeholder.className = 'image-uploading';
-          placeholder.textContent = 'Choose an image…';
-          nodes.push(placeholder, after);
+          nodes.push(makeUploadBlock(), after);
           caretTarget = after;
-          pendingImage = placeholder;
           break;
         }
         case 'divider': {
@@ -1423,15 +1740,8 @@ export function initNoteEditor(article: HTMLElement) {
 
             if (caretTarget) placeCaret(caretTarget, caretAtStart);
 
-      const uploadStarted = pendingImage !== null;
-      if (pendingImage) {
-        const placeholder = pendingImage;
-        pendingImage = null;
-        void uploadImage(placeholder);
-      }
-
       closeSlash();
-      if (!uploadStarted) schedule();
+      if (id !== 'image') schedule();
     };
 
     const chooseActive = () => {
@@ -1483,11 +1793,16 @@ export function initNoteEditor(article: HTMLElement) {
 
     /* -- block handles and drag-to-reorder -------------------------------- */
 
+    const blockTools = document.createElement('div');
+    blockTools.className = 'block-tools';
+    blockTools.hidden = true;
+    blockTools.setAttribute('role', 'toolbar');
+    blockTools.setAttribute('aria-label', 'Block actions');
+
     const blockHandle = document.createElement('button');
     blockHandle.type = 'button';
     blockHandle.className = 'block-handle';
     blockHandle.draggable = true;
-    blockHandle.hidden = true;
     blockHandle.setAttribute('aria-label', 'Drag block');
     blockHandle.title = 'Drag block';
 
@@ -1497,7 +1812,21 @@ export function initNoteEditor(article: HTMLElement) {
     grip.setAttribute('stroke-width', '2');
     grip.setAttribute('aria-hidden', 'true');
     blockHandle.appendChild(grip);
-    document.body.appendChild(blockHandle);
+
+    const blockDelete = document.createElement('button');
+    blockDelete.type = 'button';
+    blockDelete.className = 'block-delete';
+    blockDelete.setAttribute('aria-label', 'Delete block');
+    blockDelete.title = 'Delete block';
+    const trash = createElement(Trash2);
+    trash.setAttribute('width', '14');
+    trash.setAttribute('height', '14');
+    trash.setAttribute('stroke-width', '1.9');
+    trash.setAttribute('aria-hidden', 'true');
+    blockDelete.appendChild(trash);
+
+    blockTools.append(blockHandle, blockDelete);
+    document.body.appendChild(blockTools);
 
     let handleBlock: HTMLElement | null = null;
     let draggedBlock: HTMLElement | null = null;
@@ -1512,14 +1841,14 @@ export function initNoteEditor(article: HTMLElement) {
 
       const rect = handleBlock.getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) {
-        blockHandle.hidden = true;
+        blockTools.hidden = true;
         return;
       }
 
-      const left = Math.max(4, rect.left - 32);
-      blockHandle.style.left = `${left}px`;
-      blockHandle.style.top = `${Math.max(4, rect.top + 1)}px`;
-      blockHandle.hidden = draggedBlock !== null;
+      const width = blockTools.offsetWidth || 54;
+      blockTools.style.left = `${Math.max(4, rect.left - width - 8)}px`;
+      blockTools.style.top = `${Math.max(4, rect.top + 1)}px`;
+      blockTools.hidden = draggedBlock !== null;
     };
 
     const showHandle = (block: HTMLElement | null) => {
@@ -1534,7 +1863,7 @@ export function initNoteEditor(article: HTMLElement) {
     const hideHandle = () => {
       if (draggedBlock) return;
       handleBlock = null;
-      blockHandle.hidden = true;
+      blockTools.hidden = true;
     };
 
     const clearDropMarks = () => {
@@ -1552,34 +1881,89 @@ export function initNoteEditor(article: HTMLElement) {
       block.classList.add(before ? 'is-drop-before' : 'is-drop-after');
     };
 
+    const animateReorder = (before: Map<HTMLElement, DOMRect>) => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      window.requestAnimationFrame(() => {
+        for (const child of Array.from(bodyEl.children) as HTMLElement[]) {
+          const old = before.get(child);
+          if (!old) continue;
+          const next = child.getBoundingClientRect();
+          const delta = old.top - next.top;
+          if (Math.abs(delta) < 1) continue;
+          child.animate(
+            [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
+            { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          );
+        }
+      });
+    };
+
     const endDrag = () => {
       clearDropMarks();
       if (draggedBlock) draggedBlock.classList.remove('is-dragging');
       draggedBlock = null;
       blockHandle.classList.remove('is-dragging');
       if (handleBlock && handleBlock.isConnected && isEditing()) {
-        blockHandle.hidden = false;
+        blockTools.hidden = false;
         positionHandle();
       } else {
         hideHandle();
       }
     };
 
-    bodyEl.addEventListener('mousemove', (event) => {
+    // The handle sits in the left gutter, outside the text box. Track the
+    // pointer on the whole article so moving from a row to the handle does not
+    // make it disappear halfway there.
+    document.addEventListener('mousemove', (event) => {
       if (draggedBlock) return;
-      showHandle(topLevelOfNode(event.target as Node));
+      if (blockTools.contains(event.target as Node)) {
+        if (handleBlock) positionHandle();
+        return;
+      }
+      if (!isEditing()) {
+        hideHandle();
+        return;
+      }
+
+      const articleRect = article.getBoundingClientRect();
+      const bodyRect = bodyEl.getBoundingClientRect();
+      if (
+        event.clientX < articleRect.left - 8 ||
+        event.clientX > articleRect.right + 8 ||
+        event.clientY < bodyRect.top ||
+        event.clientY > bodyRect.bottom
+      ) {
+        hideHandle();
+        return;
+      }
+
+      let candidate: HTMLElement | null = null;
+      let nearest = Number.POSITIVE_INFINITY;
+      for (const child of Array.from(bodyEl.children) as HTMLElement[]) {
+        const rect = child.getBoundingClientRect();
+        const distance = event.clientY < rect.top ? rect.top - event.clientY : event.clientY > rect.bottom ? event.clientY - rect.bottom : 0;
+        if (distance === 0) {
+          candidate = child;
+          nearest = 0;
+          break;
+        }
+        if (distance < nearest) {
+          nearest = distance;
+          candidate = child;
+        }
+      }
+      if (nearest > 14) candidate = null;
+      showHandle(candidate);
     });
 
-    bodyEl.addEventListener('mouseleave', (event) => {
-      const next = event.relatedTarget as Node | null;
-      if (next && blockHandle.contains(next)) return;
-      hideHandle();
+    blockTools.addEventListener('mouseenter', () => {
+      if (handleBlock) positionHandle();
     });
 
-    blockHandle.addEventListener('mouseenter', positionHandle);
-    blockHandle.addEventListener('mouseleave', (event) => {
-      const next = event.relatedTarget as Node | null;
-      if (!draggedBlock && !(next && bodyEl.contains(next))) hideHandle();
+    blockDelete.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (handleBlock) removeBlock(handleBlock);
     });
 
     blockHandle.addEventListener('dragstart', (event) => {
@@ -1596,7 +1980,7 @@ export function initNoteEditor(article: HTMLElement) {
         event.dataTransfer.setData('text/plain', 'block');
       }
       window.requestAnimationFrame(() => {
-        blockHandle.hidden = true;
+        blockTools.hidden = true;
       });
     });
 
@@ -1626,8 +2010,13 @@ export function initNoteEditor(article: HTMLElement) {
       const before = dropBefore;
 
       if (target && target !== block && target.isConnected) {
+        const beforeRects = new Map<HTMLElement, DOMRect>();
+        for (const child of Array.from(bodyEl.children) as HTMLElement[]) {
+          beforeRects.set(child, child.getBoundingClientRect());
+        }
         if (before) target.before(block);
         else target.after(block);
+        animateReorder(beforeRects);
         schedule();
       }
 
@@ -1643,6 +2032,20 @@ export function initNoteEditor(article: HTMLElement) {
       if (!isEditing()) return;
       // An IME's Enter or "/" belongs to the composition, not the editor.
       if (event.isComposing || event.keyCode === 229) return;
+
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        if (selectedImage) {
+          event.preventDefault();
+          removeImage(selectedImage);
+          return;
+        }
+        const activeBlock = topLevelOfNode(window.getSelection()?.anchorNode ?? null);
+        if (activeBlock?.classList.contains('image-block') && !activeBlock.querySelector('img')) {
+          event.preventDefault();
+          removeBlock(activeBlock);
+          return;
+        }
+      }
 
       if (slashOpen) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -1737,6 +2140,16 @@ export function initNoteEditor(article: HTMLElement) {
     /* -- the bubble that appears over a selection ------------------------- */
 
     const bubble = article.querySelector<HTMLElement>('[data-format-bar]');
+    let selectedCell: HTMLElement | null = null;
+
+    const cellAtCaret = (): HTMLElement | null => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) return null;
+      const node = selection.getRangeAt(0).startContainer;
+      const element = node instanceof HTMLElement ? node : (node.parentElement ?? null);
+      const cell = element?.closest<HTMLElement>('th, td') ?? null;
+      return cell && bodyEl.contains(cell) ? cell : null;
+    };
 
     const updateBubble = () => {
       if (!bubble) return;
@@ -1745,25 +2158,55 @@ export function initNoteEditor(article: HTMLElement) {
         return;
       }
 
-      const selection = window.getSelection();
-      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
-        bubble.hidden = true;
-        return;
+      let mode: 'text' | 'image' | 'table' | null = null;
+      let rect: DOMRect | null = null;
+
+      if (selectedImage?.isConnected) {
+        mode = 'image';
+        rect = selectedImage.getBoundingClientRect();
+        selectedCell = null;
+      } else {
+        const cell = cellAtCaret();
+        if (cell) {
+          mode = 'table';
+          selectedCell = cell;
+          rect = cell.getBoundingClientRect();
+        } else {
+          selectedCell = null;
+          const selection = window.getSelection();
+          if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+            bubble.hidden = true;
+            return;
+          }
+
+          const range = selection.getRangeAt(0);
+          if (!bodyEl.contains(range.commonAncestorContainer) || slashOpen) {
+            bubble.hidden = true;
+            return;
+          }
+
+          rect = range.getBoundingClientRect();
+          mode = 'text';
+        }
       }
 
-      const range = selection.getRangeAt(0);
-      if (!bodyEl.contains(range.commonAncestorContainer) || slashOpen) {
-        bubble.hidden = true;
-        return;
-      }
-
-      const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) {
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
         bubble.hidden = true;
         return;
       }
 
       bubble.hidden = false;
+      bubble.dataset.mode = mode ?? 'text';
+      bubble.querySelectorAll<HTMLElement>('[data-bubble-group]').forEach((group) => {
+        group.hidden = group.dataset.bubbleGroup !== mode;
+      });
+      bubble.querySelectorAll<HTMLButtonElement>('[data-image-align]').forEach((button) => {
+        button.classList.toggle('is-active', button.dataset.imageAlign === selectedImage?.dataset.align);
+      });
+      const activeColor = selectedCell?.dataset.color ?? 'default';
+      bubble.querySelectorAll<HTMLButtonElement>('[data-cell-color]').forEach((button) => {
+        button.classList.toggle('is-active', button.dataset.cellColor === activeColor);
+      });
 
       const width = bubble.offsetWidth || 132;
       const height = bubble.offsetHeight || 34;
@@ -1774,6 +2217,16 @@ export function initNoteEditor(article: HTMLElement) {
 
       bubble.style.left = `${left}px`;
       bubble.style.top = `${top}px`;
+    };
+
+    const applyCellColor = (color: string) => {
+      const cell = selectedCell ?? cellAtCaret();
+      if (!cell || !isEditing()) return;
+      if (color === 'default') delete cell.dataset.color;
+      else cell.dataset.color = color;
+      selectedCell = cell;
+      schedule();
+      updateBubble();
     };
 
     const wrapCode = () => {
@@ -1810,6 +2263,25 @@ export function initNoteEditor(article: HTMLElement) {
         schedule();
         updateBubble();
       });
+    });
+
+    bubble?.querySelectorAll<HTMLButtonElement>('[data-image-align]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (button.dataset.imageAlign) setImageAlign(button.dataset.imageAlign);
+      });
+    });
+
+    bubble?.querySelectorAll<HTMLButtonElement>('[data-cell-color]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (button.dataset.cellColor) applyCellColor(button.dataset.cellColor);
+      });
+    });
+
+    document.addEventListener('mousedown', (event) => {
+      if (!selectedImage) return;
+      const target = event.target as Node;
+      if (bodyEl.contains(target) || bubble?.contains(target) || blockTools.contains(target)) return;
+      clearImageSelection();
     });
 
     document.addEventListener('selectionchange', () => {
@@ -1860,6 +2332,8 @@ export function initNoteEditor(article: HTMLElement) {
       if (!editing) {
         chip.hidden = true;
         if (bubble) bubble.hidden = true;
+        clearImageSelection();
+        selectedCell = null;
       }
     });
 
@@ -1884,6 +2358,9 @@ export function initNoteEditor(article: HTMLElement) {
     });
 
     window.addEventListener('pagehide', flush);
+
+    upgradeImages();
+    syncImageBaseline();
 
     if (isEditing()) resetIdleRefresh();
 

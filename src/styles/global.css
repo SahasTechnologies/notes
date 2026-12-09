@@ -1183,7 +1183,7 @@ html.is-dragging-note [data-drop-section] {
 
 .note-title-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 14px;
 }
 
@@ -1195,7 +1195,7 @@ html.is-dragging-note [data-drop-section] {
 .note-icon--large {
   width: 44px;
   height: 44px;
-  margin-top: 4px;
+  margin-top: 0;
   border-radius: 10px;
 }
 
@@ -1286,10 +1286,57 @@ html.is-dragging-note [data-drop-section] {
   cursor: pointer;
 }
 
-.bubble-bar button:hover {
+.bubble-bar button:hover,
+.bubble-bar button.is-active {
   color: var(--text);
-  background: var(--hover);
+  background: var(--active);
 }
+
+.bubble-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.bubble-group[hidden] {
+  display: none;
+}
+
+.bubble-colors {
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.bubble-bar .cell-color {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(55, 53, 47, 0.16);
+  border-radius: 50%;
+}
+
+.bubble-bar .cell-color:hover {
+  border-color: rgba(55, 53, 47, 0.4);
+}
+
+.bubble-bar .cell-color.is-active {
+  box-shadow: 0 0 0 2px var(--navy);
+}
+
+.cell-color--default {
+  background: linear-gradient(135deg, #fff 45%, #d8d6d1 46%, #d8d6d1 54%, #fff 55%);
+}
+
+.cell-color--gray { background: #f1f1ef; }
+.cell-color--brown { background: #eee0da; }
+.cell-color--orange { background: #fadec9; }
+.cell-color--yellow { background: #fbf3db; }
+.cell-color--green { background: #dbeddb; }
+.cell-color--blue { background: #d3e5ef; }
+.cell-color--purple { background: #e8deee; }
+.cell-color--pink { background: #f5e0e9; }
+.cell-color--red { background: #ffe2dd; }
 
 /* The slash menu ---------------------------------------------------------- */
 
@@ -1637,43 +1684,151 @@ html.is-dragging-note [data-drop-section] {
   border-radius: 6px;
 }
 
-.prose .image-uploading {
-  color: var(--muted);
-  font-style: italic;
+.prose .image-block {
+  display: flex;
+  width: 100%;
+  margin: 18px 0;
 }
 
-.prose .image-uploading.is-error {
+.prose .image-block[data-align='left'] { justify-content: flex-start; }
+.prose .image-block[data-align='center'] { justify-content: center; }
+.prose .image-block[data-align='right'] { justify-content: flex-end; }
+
+.prose .image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  border-radius: 6px;
+}
+
+.prose .image-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.prose .image-block.is-image-selected .image-frame {
+  outline: 2px solid rgba(91, 83, 201, 0.6);
+  outline-offset: 3px;
+}
+
+.prose .image-block.is-upload {
+  justify-content: flex-start;
+  min-height: 42px;
+}
+
+.image-upload-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  background: var(--panel);
+  border: 1px dashed var(--line-strong);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.image-upload-button:hover {
+  color: var(--text);
+  background: var(--hover);
+  border-color: #c9c6c0;
+}
+
+.image-upload-button.is-error {
   color: #b42318;
+  border-color: #e4b4ae;
 }
 
-/* One floating handle appears at the left of the block under the pointer. */
-.block-handle {
+.image-block.is-uploading .image-upload-button {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.image-resize-handles {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+.image-block.is-image-selected .image-resize-handles {
+  display: block;
+}
+
+.image-resize-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(15, 15, 15, 0.18);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.image-resize-handle[data-corner='nw'] { top: -6px; left: -6px; cursor: nwse-resize; }
+.image-resize-handle[data-corner='ne'] { top: -6px; right: -6px; cursor: nesw-resize; }
+.image-resize-handle[data-corner='sw'] { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.image-resize-handle[data-corner='se'] { bottom: -6px; right: -6px; cursor: nwse-resize; }
+
+/* The drag and delete controls sit in the left gutter, outside the text. */
+.block-tools {
   position: fixed;
   z-index: 50;
   display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(55, 53, 47, 0.08);
+}
+
+.block-tools[hidden] {
+  display: none;
+}
+
+.block-tools button {
+  display: flex;
   width: 25px;
-  height: 28px;
+  height: 26px;
   padding: 0;
   align-items: center;
   justify-content: center;
   color: var(--muted);
-  cursor: grab;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  box-shadow: 0 1px 2px rgba(55, 53, 47, 0.08);
-  opacity: 0.9;
-  touch-action: none;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
 }
 
-.block-handle:hover {
+.block-tools button:hover {
   color: var(--text);
   background: var(--panel);
+}
+
+.block-handle {
+  cursor: grab;
+  touch-action: none;
 }
 
 .block-handle.is-dragging {
   cursor: grabbing;
   opacity: 0.45;
+}
+
+.block-delete:hover {
+  color: #b42318 !important;
+  background: #fdeceb !important;
 }
 
 .prose .is-dragging {
@@ -1689,7 +1844,7 @@ html.is-dragging-note [data-drop-section] {
 }
 
 @media (max-width: 600px) {
-  .block-handle {
+  .block-tools {
     display: none;
   }
 }
@@ -1905,7 +2060,11 @@ html.is-dragging-note [data-drop-section] {
 
 .prose table {
   width: 100%;
-  border-collapse: collapse;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 10px;
   font-size: 14.5px;
 }
 
@@ -1917,13 +2076,42 @@ html.is-dragging-note [data-drop-section] {
   padding: 7px 10px;
   text-align: left;
   vertical-align: top;
-  border: 1px solid var(--line);
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.prose tr > :last-child {
+  border-right: 0;
+}
+
+.prose tbody tr:last-child > * {
+  border-bottom: 0;
 }
 
 .prose th {
   font-weight: 600;
   background: var(--panel);
 }
+
+.prose th[data-color='gray'],
+.prose td[data-color='gray'] { background: #f1f1ef; }
+.prose th[data-color='brown'],
+.prose td[data-color='brown'] { background: #eee0da; }
+.prose th[data-color='orange'],
+.prose td[data-color='orange'] { background: #fadec9; }
+.prose th[data-color='yellow'],
+.prose td[data-color='yellow'] { background: #fbf3db; }
+.prose th[data-color='green'],
+.prose td[data-color='green'] { background: #dbeddb; }
+.prose th[data-color='blue'],
+.prose td[data-color='blue'] { background: #d3e5ef; }
+.prose th[data-color='purple'],
+.prose td[data-color='purple'] { background: #e8deee; }
+.prose th[data-color='pink'],
+.prose td[data-color='pink'] { background: #f5e0e9; }
+.prose th[data-color='red'],
+.prose td[data-color='red'] { background: #ffe2dd; }
 
 /* Keep the header hint on the same baseline as the text you type. */
 .prose[contenteditable='true'] th[data-placeholder]::before {
@@ -1935,12 +2123,6 @@ html.is-dragging-note [data-drop-section] {
   margin: 26px 0;
   border: 0;
   border-top: 1px solid var(--line);
-}
-
-.prose img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 4px;
 }
 
 .prose kbd {

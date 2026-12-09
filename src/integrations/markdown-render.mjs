@@ -61,8 +61,10 @@ const sanitizeOptions = {
   ],
   allowedAttributes: {
     a: ['href', 'title', 'rel'],
-    img: ['src', 'alt', 'title', 'loading'],
-    div: ['class', 'data-icon'],
+    img: ['src', 'alt', 'title', 'loading', 'width'],
+    div: ['class', 'data-icon', 'data-align'],
+    th: ['data-color'],
+    td: ['data-color'],
     summary: ['data-placeholder'],
     details: ['open'],
     code: ['class'],
@@ -70,7 +72,7 @@ const sanitizeOptions = {
     input: ['type', 'checked', 'disabled'],
   },
   allowedClasses: {
-    div: ['callout', 'syllabus-point'],
+    div: ['callout', 'syllabus-point', 'image-block'],
     code: ['language-*'],
     pre: ['language-*'],
   },

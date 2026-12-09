@@ -1,5 +1,5 @@
 ---
-import { Bold, Code, Italic, Pencil } from '@lucide/astro';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Italic, Pencil } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -110,15 +110,40 @@ const updated = note.updated;
     </header>
 
     <div class="bubble-bar" role="toolbar" aria-label="Formatting" data-format-bar hidden>
-      <button type="button" data-command="bold" title="Bold" aria-label="Bold">
-        <Bold size={14} stroke-width={2.2} aria-hidden="true" />
-      </button>
-      <button type="button" data-command="italic" title="Italic" aria-label="Italic">
-        <Italic size={14} stroke-width={2.2} aria-hidden="true" />
-      </button>
-      <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
-        <Code size={14} stroke-width={2.2} aria-hidden="true" />
-      </button>
+      <div class="bubble-group" data-bubble-group="text">
+        <button type="button" data-command="bold" title="Bold" aria-label="Bold">
+          <Bold size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-command="italic" title="Italic" aria-label="Italic">
+          <Italic size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
+          <Code size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+      </div>
+      <div class="bubble-group" data-bubble-group="image" hidden>
+        <button type="button" data-image-align="left" title="Align left" aria-label="Align image left">
+          <AlignLeft size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-image-align="center" title="Align centre" aria-label="Align image centre">
+          <AlignCenter size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-image-align="right" title="Align right" aria-label="Align image right">
+          <AlignRight size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+      </div>
+      <div class="bubble-group bubble-colors" data-bubble-group="table" hidden>
+        <button type="button" class="cell-color cell-color--default" data-cell-color="default" title="No fill" aria-label="No cell fill" />
+        <button type="button" class="cell-color cell-color--gray" data-cell-color="gray" title="Grey" aria-label="Grey cell" />
+        <button type="button" class="cell-color cell-color--brown" data-cell-color="brown" title="Brown" aria-label="Brown cell" />
+        <button type="button" class="cell-color cell-color--orange" data-cell-color="orange" title="Orange" aria-label="Orange cell" />
+        <button type="button" class="cell-color cell-color--yellow" data-cell-color="yellow" title="Yellow" aria-label="Yellow cell" />
+        <button type="button" class="cell-color cell-color--green" data-cell-color="green" title="Green" aria-label="Green cell" />
+        <button type="button" class="cell-color cell-color--blue" data-cell-color="blue" title="Blue" aria-label="Blue cell" />
+        <button type="button" class="cell-color cell-color--purple" data-cell-color="purple" title="Purple" aria-label="Purple cell" />
+        <button type="button" class="cell-color cell-color--pink" data-cell-color="pink" title="Pink" aria-label="Pink cell" />
+        <button type="button" class="cell-color cell-color--red" data-cell-color="red" title="Red" aria-label="Red cell" />
+      </div>
     </div>
 
     <div class="prose" data-body data-edit-field contenteditable="false" spellcheck="true" set:html={html}></div>

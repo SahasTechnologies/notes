@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { localEnvValue } from './load-local-env.mjs';
+import { handleImageApi } from './image-api.mjs';
 import { handleNotesApi } from './notes-api.mjs';
 import { handleWikiApi } from './wiki-api.mjs';
 
@@ -79,6 +80,35 @@ export default function wikiEditor() {
                       res.statusCode = response.status;
                       response.headers.forEach((value, key) => res.setHeader(key, value));
                       res.end(Buffer.from(await response.arrayBuffer()));
+                      return;
+                    }
+
+                    if (url.pathname === '/api/images/delete') {
+                      try {
+                        const databaseUrl =
+                          process.env.DATABASE_URL || localEnvValue('DATABASE_URL', root);
+                        const apiKey =
+                          process.env.IMGPUSH_API_KEY || localEnvValue('IMGPUSH_API_KEY', root);
+                        const method = (req.method ?? 'GET').toUpperCase();
+                        const body = ['GET', 'HEAD'].includes(method) ? undefined : await readBody(req);
+                        const response = await handleImageApi({
+                          request: new Request(url, {
+                            method,
+                            headers: toHeaders(req.headers),
+                            body,
+                          }),
+                          env: { DATABASE_URL: databaseUrl, IMGPUSH_API_KEY: apiKey },
+                        });
+                        res.statusCode = response.status;
+                        response.headers.forEach((value, key) => res.setHeader(key, value));
+                        res.end(Buffer.from(await response.arrayBuffer()));
+                      } catch (error) {
+                        if (!res.headersSent) {
+                          res.statusCode = 500;
+                          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                        }
+                        res.end(JSON.stringify({ error: error?.message ?? 'Could not delete that image.' }));
+                      }
                       return;
                     }
 
