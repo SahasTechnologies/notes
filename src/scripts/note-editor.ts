@@ -7,6 +7,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  GripVertical,
   Image,
   Lightbulb,
   List,
@@ -185,6 +186,8 @@ export function initNoteEditor(article: HTMLElement) {
       // A slash command is transient editing UI, not page content: wait until
       // it is applied or dismissed before writing the file.
       if (slashOpen || slashPending) return;
+      // Do not save the upload placeholder as note text.
+      if (activeUploads > 0) return;
       if (saving) {
         pending = true;
         return;
@@ -194,6 +197,7 @@ export function initNoteEditor(article: HTMLElement) {
       dirty = false;
       setStatus('Saving…', 'saving');
 
+      wrapBareText();
       const body = turndown.turndown(bodyEl.innerHTML).trim();
       const title = (titleEl.textContent ?? '').trim() || 'Untitled';
       const targetSlug = slug || slugify(title);
@@ -323,6 +327,14 @@ export function initNoteEditor(article: HTMLElement) {
       return current && current !== bodyEl ? current : null;
     };
 
+    // Find the direct child of the note body for any node. This also works for
+    // blocks that blockOf() does not recognise, such as dividers.
+    const topLevelOfNode = (node: Node | null): HTMLElement | null => {
+      let element = node instanceof HTMLElement ? node : (node?.parentElement ?? null);
+      while (element && element.parentElement !== bodyEl) element = element.parentElement;
+      return element && element.parentElement === bodyEl ? element : null;
+    };
+
     const placeCaret = (element: HTMLElement, atStart = false) => {
       const range = document.createRange();
       range.selectNodeContents(element);
@@ -338,6 +350,31 @@ export function initNoteEditor(article: HTMLElement) {
       const paragraph = document.createElement('p');
       paragraph.appendChild(document.createElement('br'));
       return paragraph;
+    };
+
+    // A browser can leave the first typed line as a bare text node. Wrap it in
+    // a paragraph so every block has an element that can be moved by its handle.
+    const wrapBareText = () => {
+      for (const node of Array.from(bodyEl.childNodes)) {
+        if (node.nodeType !== Node.TEXT_NODE || !(node.textContent ?? '').trim()) continue;
+        const paragraph = document.createElement('p');
+        node.replaceWith(paragraph);
+        paragraph.appendChild(node);
+      }
+    };
+
+    // A syllabus point is a boxed block. Keep one empty paragraph below it so
+    // the caret has somewhere to go without adding another line inside the box.
+    const ensureRoomAfterSyllabus = () => {
+      if (!isEditing()) return;
+      const selection = window.getSelection();
+      const block = topLevelOfNode(selection?.anchorNode ?? null);
+      if (!block?.classList.contains('syllabus-point')) return;
+
+      const next = block.nextElementSibling;
+      if (!next || next.classList.contains('syllabus-point')) {
+        block.after(emptyParagraph());
+      }
     };
 
     /* -- code blocks: language and VS Code colours ------------------------ */
@@ -710,13 +747,101 @@ export function initNoteEditor(article: HTMLElement) {
       { id: 'divider', title: 'Divider', hint: 'Visually divide blocks.', icon: Minus, group: 'basic' },
       { id: 'table', title: 'Table', hint: 'Add a simple table.', icon: Table, group: 'basic' },
       { id: 'code', title: 'Code', hint: 'Capture a code snippet.', icon: Code, group: 'media' },
-      { id: 'image', title: 'Image', hint: 'Embed an image from a URL.', icon: Image, group: 'media' },
+      { id: 'image', title: 'Image', hint: 'Upload an image to the image host.', icon: Image, group: 'media' },
     ];
 
     const GROUPS: { id: BlockGroup; label: string }[] = [
       { id: 'basic', label: 'Basic blocks' },
       { id: 'media', label: 'Media' },
     ];
+
+    /* -- image uploads ---------------------------------------------------- */
+
+    const IMAGE_HOST = 'https://imgpush.shimpi.dev';
+    const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
+    let pendingImage: HTMLElement | null = null;
+    let activeUploads = 0;
+
+    const imageInput = document.createElement('input');
+    imageInput.type = 'file';
+    imageInput.accept = 'image/*';
+    imageInput.hidden = true;
+    document.body.appendChild(imageInput);
+
+    const pickImage = () =>
+      new Promise<File | null>((resolve) => {
+        let settled = false;
+        const finish = (file: File | null) => {
+          if (settled) return;
+          settled = true;
+          imageInput.value = '';
+          window.removeEventListener('focus', onFocus);
+          resolve(file);
+        };
+        const onChange = () => finish(imageInput.files?.[0] ?? null);
+        const onFocus = () => {
+          window.setTimeout(() => {
+            if (!settled) finish(null);
+          }, 400);
+        };
+
+        imageInput.addEventListener('change', onChange, { once: true });
+        imageInput.addEventListener('cancel', () => finish(null), { once: true });
+        window.addEventListener('focus', onFocus, { once: true });
+        imageInput.click();
+      });
+
+    const uploadImage = async (placeholder: HTMLElement) => {
+      // Guard the placeholder from the moment the file picker opens. Otherwise
+      // an autosave can write "Choose an image…" into the note.
+      activeUploads += 1;
+      let inserted = false;
+
+      try {
+        const file = await pickImage();
+        if (!placeholder.isConnected) return;
+        if (!file) {
+          placeholder.remove();
+          return;
+        }
+
+        if (file.size > IMAGE_MAX_BYTES) {
+          placeholder.textContent = 'That image is larger than 25 MB.';
+          placeholder.classList.add('is-error');
+          return;
+        }
+
+        placeholder.textContent = 'Uploading image…';
+        const form = new FormData();
+        form.append('file', file);
+        const response = await fetch(`${IMAGE_HOST}/`, { method: 'POST', body: form });
+        const result = (await response.json().catch(() => ({}))) as { filename?: string };
+        if (!response.ok || !result.filename) throw new Error('The image server did not accept the file.');
+
+        if (!placeholder.isConnected) return;
+        const paragraph = document.createElement('p');
+        const image = document.createElement('img');
+        image.src = `${IMAGE_HOST}/${result.filename}`;
+        image.alt = file.name.replace(/\.[^.]+$/, '') || 'Image';
+        image.loading = 'lazy';
+        paragraph.appendChild(image);
+        placeholder.replaceWith(paragraph);
+        inserted = true;
+        if (isEditing()) schedule();
+      } catch (error) {
+        placeholder.textContent =
+          error instanceof Error ? `Image upload failed: ${error.message}` : 'Image upload failed.';
+        placeholder.classList.add('is-error');
+      } finally {
+        activeUploads -= 1;
+        // If Done was pressed while the image was uploading, save the finished
+        // image instead of leaving it only on screen.
+        if (inserted && !isEditing()) {
+          dirty = true;
+          void save();
+        }
+      }
+    };
 
     const menu = document.createElement('div');
     menu.className = 'slash-menu';
@@ -1081,8 +1206,11 @@ export function initNoteEditor(article: HTMLElement) {
           const paragraph = emptyParagraph();
           paragraph.dataset.placeholder = 'Write a syllabus point…';
           point.appendChild(paragraph);
+          // Keep an empty paragraph below the block so there is always a place
+          // to type outside it without using the keyboard inside the block.
+          const after = emptyParagraph();
           caretTarget = paragraph;
-          nodes.push(point);
+          nodes.push(point, after);
           break;
         }
         case 'table': {
@@ -1124,20 +1252,13 @@ export function initNoteEditor(article: HTMLElement) {
           break;
         }
         case 'image': {
-          const url = window.prompt('Image URL');
           const after = emptyParagraph();
-
-          if (url?.trim()) {
-            const paragraph = document.createElement('p');
-            const img = document.createElement('img');
-            img.src = url.trim();
-            img.alt = 'Image';
-            paragraph.appendChild(img);
-            nodes.push(paragraph);
-          }
-
-          nodes.push(after);
+          const placeholder = document.createElement('p');
+          placeholder.className = 'image-uploading';
+          placeholder.textContent = 'Choose an image…';
+          nodes.push(placeholder, after);
           caretTarget = after;
+          pendingImage = placeholder;
           break;
         }
         case 'divider': {
@@ -1156,9 +1277,17 @@ export function initNoteEditor(article: HTMLElement) {
         bodyEl.append(...nodes);
       }
 
-      if (caretTarget) placeCaret(caretTarget, caretAtStart);
+            if (caretTarget) placeCaret(caretTarget, caretAtStart);
+
+      const uploadStarted = pendingImage !== null;
+      if (pendingImage) {
+        const placeholder = pendingImage;
+        pendingImage = null;
+        void uploadImage(placeholder);
+      }
+
       closeSlash();
-      schedule();
+      if (!uploadStarted) schedule();
     };
 
     const chooseActive = () => {
@@ -1207,6 +1336,162 @@ export function initNoteEditor(article: HTMLElement) {
       },
       { passive: true, capture: true },
     );
+
+    /* -- block handles and drag-to-reorder -------------------------------- */
+
+    const blockHandle = document.createElement('button');
+    blockHandle.type = 'button';
+    blockHandle.className = 'block-handle';
+    blockHandle.draggable = true;
+    blockHandle.hidden = true;
+    blockHandle.setAttribute('aria-label', 'Drag block');
+    blockHandle.title = 'Drag block';
+
+    const grip = createElement(GripVertical);
+    grip.setAttribute('width', '15');
+    grip.setAttribute('height', '15');
+    grip.setAttribute('stroke-width', '2');
+    grip.setAttribute('aria-hidden', 'true');
+    blockHandle.appendChild(grip);
+    document.body.appendChild(blockHandle);
+
+    let handleBlock: HTMLElement | null = null;
+    let draggedBlock: HTMLElement | null = null;
+    let dropTarget: HTMLElement | null = null;
+    let dropBefore = true;
+
+    const positionHandle = () => {
+      if (!handleBlock || !handleBlock.isConnected) {
+        hideHandle();
+        return;
+      }
+
+      const rect = handleBlock.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        blockHandle.hidden = true;
+        return;
+      }
+
+      const left = Math.max(4, rect.left - 32);
+      blockHandle.style.left = `${left}px`;
+      blockHandle.style.top = `${Math.max(4, rect.top + 1)}px`;
+      blockHandle.hidden = draggedBlock !== null;
+    };
+
+    const showHandle = (block: HTMLElement | null) => {
+      if (!isEditing() || !block) {
+        hideHandle();
+        return;
+      }
+      handleBlock = block;
+      positionHandle();
+    };
+
+    const hideHandle = () => {
+      if (draggedBlock) return;
+      handleBlock = null;
+      blockHandle.hidden = true;
+    };
+
+    const clearDropMarks = () => {
+      bodyEl
+        .querySelectorAll<HTMLElement>('.is-drop-before, .is-drop-after')
+        .forEach((element) => element.classList.remove('is-drop-before', 'is-drop-after'));
+      dropTarget = null;
+    };
+
+    const markDropTarget = (block: HTMLElement | null, before: boolean) => {
+      clearDropMarks();
+      if (!block || block === draggedBlock) return;
+      dropTarget = block;
+      dropBefore = before;
+      block.classList.add(before ? 'is-drop-before' : 'is-drop-after');
+    };
+
+    const endDrag = () => {
+      clearDropMarks();
+      if (draggedBlock) draggedBlock.classList.remove('is-dragging');
+      draggedBlock = null;
+      blockHandle.classList.remove('is-dragging');
+      if (handleBlock && handleBlock.isConnected && isEditing()) {
+        blockHandle.hidden = false;
+        positionHandle();
+      } else {
+        hideHandle();
+      }
+    };
+
+    bodyEl.addEventListener('mousemove', (event) => {
+      if (draggedBlock) return;
+      showHandle(topLevelOfNode(event.target as Node));
+    });
+
+    bodyEl.addEventListener('mouseleave', (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (next && blockHandle.contains(next)) return;
+      hideHandle();
+    });
+
+    blockHandle.addEventListener('mouseenter', positionHandle);
+    blockHandle.addEventListener('mouseleave', (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (!draggedBlock && !(next && bodyEl.contains(next))) hideHandle();
+    });
+
+    blockHandle.addEventListener('dragstart', (event) => {
+      if (!isEditing() || !handleBlock) {
+        event.preventDefault();
+        return;
+      }
+
+      draggedBlock = handleBlock;
+      draggedBlock.classList.add('is-dragging');
+      blockHandle.classList.add('is-dragging');
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', 'block');
+      }
+      window.requestAnimationFrame(() => {
+        blockHandle.hidden = true;
+      });
+    });
+
+    blockHandle.addEventListener('dragend', endDrag);
+
+    bodyEl.addEventListener('dragover', (event) => {
+      if (!draggedBlock) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+
+      let target = topLevelOfNode(event.target as Node);
+      if (!target) target = bodyEl.lastElementChild as HTMLElement | null;
+      if (!target || target === draggedBlock) {
+        clearDropMarks();
+        return;
+      }
+
+      const rect = target.getBoundingClientRect();
+      markDropTarget(target, event.clientY < rect.top + rect.height / 2);
+    });
+
+    bodyEl.addEventListener('drop', (event) => {
+      if (!draggedBlock) return;
+      event.preventDefault();
+      const block = draggedBlock;
+      const target = dropTarget;
+      const before = dropBefore;
+
+      if (target && target !== block && target.isConnected) {
+        if (before) target.before(block);
+        else target.after(block);
+        schedule();
+      }
+
+      endDrag();
+    });
+
+    window.addEventListener('scroll', positionHandle, { passive: true });
+    window.addEventListener('resize', positionHandle);
 
     /* -- typing in the body ----------------------------------------------- */
 
@@ -1291,6 +1576,7 @@ export function initNoteEditor(article: HTMLElement) {
     });
 
     bodyEl.addEventListener('input', () => {
+      wrapBareText();
       if (slashPending) {
         slashPending = false;
         slashOpen = false;
@@ -1299,6 +1585,7 @@ export function initNoteEditor(article: HTMLElement) {
         updateSlash();
       }
 
+      if (handleBlock) positionHandle();
       schedule();
     });
 
@@ -1380,7 +1667,10 @@ export function initNoteEditor(article: HTMLElement) {
       });
     });
 
-    document.addEventListener('selectionchange', updateBubble);
+    document.addEventListener('selectionchange', () => {
+      ensureRoomAfterSyllabus();
+      updateBubble();
+    });
 
     /* -- title and icon --------------------------------------------------- */
 
@@ -1410,6 +1700,7 @@ export function initNoteEditor(article: HTMLElement) {
     // away without touching the content.
     article.addEventListener('note:editable', (event) => {
       const editing = Boolean((event as CustomEvent<boolean>).detail);
+      if (editing) wrapBareText();
       bodyEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {
         checkbox.disabled = !editing;
       });
