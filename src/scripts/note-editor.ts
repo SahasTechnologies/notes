@@ -262,6 +262,7 @@ export function initNoteEditor(article: HTMLElement) {
       const changed = normalizeVersion(latest.synced_at) !== baseSyncedAt;
       titleEl.textContent = latest.title;
       bodyEl.innerHTML = latest.html || '';
+      if (isEditing()) ensureEditableBody();
       upgradeImages();
       syncImageBaseline();
       if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
@@ -563,14 +564,73 @@ export function initNoteEditor(article: HTMLElement) {
 
     // A browser can leave the first typed line as a bare text node. Wrap it in
     // a paragraph so every block has an element that can be moved by its handle.
+    // Moving the node breaks the live selection, so put the caret back where it
+    // was. Without this, the next letter is typed before the first one.
     const wrapBareText = () => {
+      const selection = window.getSelection();
+      const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+      const saved = range
+        ? {
+            startContainer: range.startContainer,
+            startOffset: range.startOffset,
+            endContainer: range.endContainer,
+            endOffset: range.endOffset,
+          }
+        : null;
+      let restore = false;
+      let lastWrapped: ChildNode | null = null;
+      const caretAtRoot =
+        saved?.startContainer === bodyEl && saved.startOffset === saved.endOffset;
+
       for (const node of Array.from(bodyEl.childNodes)) {
         if (node.nodeType !== Node.TEXT_NODE || !(node.textContent ?? '').trim()) continue;
         const paragraph = document.createElement('p');
         node.replaceWith(paragraph);
         paragraph.appendChild(node);
+        lastWrapped = node;
+        if (saved && (saved.startContainer === node || saved.endContainer === node)) restore = true;
+      }
+
+      if (!selection) return;
+
+      if (restore && saved?.startContainer.isConnected && saved.endContainer.isConnected) {
+        const restored = document.createRange();
+        restored.setStart(saved.startContainer, saved.startOffset);
+        restored.setEnd(saved.endContainer, saved.endOffset);
+        selection.removeAllRanges();
+        selection.addRange(restored);
+        return;
+      }
+
+      // Chromium leaves the caret at the root when it inserts the first line as
+      // bare text. Put it after that text, inside its new paragraph.
+      if (caretAtRoot && lastWrapped?.isConnected) {
+        const restored = document.createRange();
+        restored.selectNodeContents(lastWrapped);
+        restored.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(restored);
       }
     };
+
+    // An empty contenteditable root has no line for a caret or placeholder.
+    // Give it a paragraph before typing, so the first letter stays in place.
+    const ensureEditableBody = () => {
+      if (!isEditing()) return;
+      if (bodyEl.childElementCount > 0 || (bodyEl.textContent ?? '').trim()) return;
+      bodyEl.replaceChildren(emptyParagraph());
+    };
+
+    // The seed paragraph is editing chrome, not note content.
+    const clearEmptySeed = () => {
+      const only = bodyEl.childElementCount === 1 ? bodyEl.firstElementChild : null;
+      if (!only || only.tagName !== 'P' || (only.textContent ?? '').trim()) return;
+      if (only.childNodes.length > 1) return;
+      if (only.firstElementChild && only.firstElementChild.tagName !== 'BR') return;
+      only.remove();
+    };
+
+    if (isEditing()) ensureEditableBody();
 
     // A syllabus point is a boxed block. Keep one empty paragraph below it so
     // the caret has somewhere to go without adding another line inside the box.
@@ -2122,8 +2182,8 @@ export function initNoteEditor(article: HTMLElement) {
       }
     });
 
-    bodyEl.addEventListener('input', () => {
-      wrapBareText();
+    bodyEl.addEventListener('input', (event) => {
+      if (!event.isComposing) wrapBareText();
       if (slashPending) {
         slashPending = false;
         slashOpen = false;
@@ -2133,6 +2193,14 @@ export function initNoteEditor(article: HTMLElement) {
       }
 
       if (handleBlock) positionHandle();
+      resetIdleRefresh();
+      schedule();
+    });
+
+    // Wait for an IME to finish before moving its text into a paragraph.
+    bodyEl.addEventListener('compositionend', () => {
+      if (!isEditing()) return;
+      wrapBareText();
       resetIdleRefresh();
       schedule();
     });
@@ -2321,10 +2389,12 @@ export function initNoteEditor(article: HTMLElement) {
     article.addEventListener('note:editable', (event) => {
       const editing = Boolean((event as CustomEvent<boolean>).detail);
       if (editing) {
+        ensureEditableBody();
         wrapBareText();
         resetIdleRefresh();
       } else {
         window.clearTimeout(idleTimer);
+        clearEmptySeed();
       }
       bodyEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {
         checkbox.disabled = !editing;
@@ -2364,12 +2434,21 @@ export function initNoteEditor(article: HTMLElement) {
 
     if (isEditing()) resetIdleRefresh();
 
+    const downloadMarkdown = () => {
+      wrapBareText();
+      const body = turndown.turndown(bodyEl.innerHTML).trim();
+      const title = (titleEl.textContent ?? '').trim() || 'Untitled';
+      return `# ${title}\n\n${body}\n`;
+    };
+
     return {
       refresh: (options?: { announce?: boolean }) => refreshFromServer(options),
+      downloadMarkdown,
     };
   }
 
   return {
     refresh: async () => false,
+    downloadMarkdown: () => '',
   };
 }

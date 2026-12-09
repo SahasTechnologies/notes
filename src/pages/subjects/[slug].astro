@@ -46,15 +46,33 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
       <div class="subpage-sections">
         {subject.subpages.map((page) => {
           const notes = subject.notes.filter((note) => note.page === page.id);
+          const hasSections = page.sections.length > 0;
+          const ungrouped = notes.filter(
+            (note) => !page.sections.some((section) => section.id === note.section),
+          );
+          const groups = hasSections
+            ? [
+                ...page.sections
+                  .map((section) => ({
+                    name: section.name,
+                    notes: notes.filter((note) => note.section === section.id),
+                  }))
+                  .filter((section) => section.notes.length > 0),
+                ...(ungrouped.length > 0 ? [{ name: 'Unsorted', notes: ungrouped }] : []),
+              ]
+            : notes.length > 0
+              ? [{ name: '', notes }]
+              : [];
+
           return (
             <section class="subpage-section">
               <div class="subpage-head">
                 <span class="subpage-icon" style={subject.style} aria-hidden="true">
                   <Icon name={page.icon} size={16} />
                 </span>
-                <a class="subpage-name" href={`/subjects/${subject.id}/${page.slug}`}>
-                  {page.name}
-                </a>
+                <h2 class="subpage-name">
+                  <a href={`/subjects/${subject.id}/${page.slug}`}>{page.name}</a>
+                </h2>
                 <span class="subpage-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>
                 <a class="subpage-add" href={`/subjects/${subject.id}/${page.slug}/new`}>
                   <Plus size={13} stroke-width={2.1} aria-hidden="true" />
@@ -62,22 +80,34 @@ const unfiled = subject.notes.filter((note) => !note.page || !pageIds.has(note.p
                 </a>
               </div>
 
-              {notes.length > 0 && (
-                <ul class="note-list">
-                  {notes.map((note) => (
-                    <li>
-                      <a class="note-row" href={`/wiki/${note.id}`}>
-                        <span class="note-icon">
-                          <Icon name={note.icon} size={15} />
-                        </span>
-                        <span class="note-row-main">
-                          <span class="note-row-title">{note.title}</span>
-                        </span>
-                        <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
-                      </a>
-                    </li>
+              {groups.length > 0 && (
+                <div class="note-groups note-groups--overview">
+                  {groups.map((group) => (
+                    <section class="note-group">
+                      {hasSections && (
+                        <h3 class="note-group-title">
+                          {group.name}
+                          <span class="note-group-count">{group.notes.length}</span>
+                        </h3>
+                      )}
+                      <ul class="note-list">
+                        {group.notes.map((note) => (
+                          <li>
+                            <a class="note-row" href={`/wiki/${note.id}`}>
+                              <span class="note-icon">
+                                <Icon name={note.icon} size={15} />
+                              </span>
+                              <span class="note-row-main">
+                                <span class="note-row-title">{note.title}</span>
+                              </span>
+                              <span class="note-row-meta">{note.updated ? formatDate(note.updated) : ''}</span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
                   ))}
-                </ul>
+                </div>
               )}
             </section>
           );

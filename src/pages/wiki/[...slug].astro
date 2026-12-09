@@ -1,5 +1,5 @@
 ---
-import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Italic, Pencil } from '@lucide/astro';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Download, Italic, Pencil } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -93,6 +93,16 @@ const updated = note.updated;
       <div class="note-meta">
         <span data-updated>{updated ? `Updated ${formatDate(updated)}` : ''}</span>
         <span data-reading>{readingTime(note.body)}</span>
+        <a
+          class="btn btn--ghost btn--sm"
+          data-download
+          href={`/api/wiki/download?slug=${encodeURIComponent(note.id)}`}
+          download
+          title="Download this note as Markdown"
+        >
+          <Download size={13} stroke-width={1.9} aria-hidden="true" />
+          Download
+        </a>
 
         <span class="save-state" data-status role="status" aria-live="polite"></span>
 
@@ -146,7 +156,15 @@ const updated = note.updated;
       </div>
     </div>
 
-    <div class="prose" data-body data-edit-field contenteditable="false" spellcheck="true" set:html={html}></div>
+    <div
+      class="prose"
+      data-body
+      data-edit-field
+      contenteditable="false"
+      spellcheck="true"
+      data-placeholder="Type &quot;/&quot; for blocks"
+      set:html={html}
+    ></div>
   </article>
 </BaseLayout>
 
@@ -154,10 +172,14 @@ const updated = note.updated;
   const article = document.querySelector<HTMLElement>('[data-note][data-editable]');
   const button = article?.querySelector<HTMLButtonElement>('[data-edit-toggle]');
   const label = button?.querySelector<HTMLElement>('[data-edit-label]');
+  const download = article?.querySelector<HTMLAnchorElement>('[data-download]');
   const fields = article ? Array.from(article.querySelectorAll<HTMLElement>('[data-edit-field]')) : [];
   let loaded = false;
   let loading = false;
-  let editor: { refresh: (options?: { announce?: boolean }) => Promise<boolean> } | null = null;
+  let editor: {
+    refresh: (options?: { announce?: boolean }) => Promise<boolean>;
+    downloadMarkdown?: () => string;
+  } | null = null;
 
   const applyEditing = (editing: boolean) => {
     if (!article || !button) return;
@@ -218,6 +240,23 @@ const updated = note.updated;
 
   button?.addEventListener('click', () => {
     void setEditing(article?.dataset.editable !== 'true');
+  });
+
+  download?.addEventListener('click', (event) => {
+    if (!article) return;
+    const markdown = editor?.downloadMarkdown?.();
+    if (!markdown) return;
+
+    event.preventDefault();
+    const blob = new Blob([markdown], { type: 'text/markdown; charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(article.dataset.slug || 'note').replace(/\//g, '-')}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
 </script>

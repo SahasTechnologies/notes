@@ -55,38 +55,66 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
 
             {section === subject.id && (subject.subpages.length > 0 || subject.notes.length > 0) && (
               <ul class="subpage-list">
-                {subject.subpages.map((page) => (
-                  <li>
-                    <a
-                      class:list={['subpage', { 'is-active': currentPage === page.id }]}
-                      href={`/subjects/${subject.id}/${page.slug}`}
-                      aria-current={currentPage === page.id ? 'page' : undefined}
-                    >
-                      <span class="subpage-avatar" style={subject.style} aria-hidden="true">
-                        <Icon name={page.icon} size={11} />
-                      </span>
-                      <span class="subpage-title">{page.name}</span>
-                      <span class="subpage-count">{notesIn(page.id).length || ''}</span>
-                    </a>
+                {subject.subpages.map((page) => {
+                  const pageNotes = notesIn(page.id);
+                  const sections = page.sections
+                    .map((section) => ({
+                      name: section.name,
+                      notes: pageNotes.filter((note) => note.section === section.id),
+                    }))
+                    .filter((section) => section.notes.length > 0);
+                  const ungrouped = pageNotes.filter(
+                    (note) => !page.sections.some((section) => section.id === note.section),
+                  );
+                  const groups = page.sections.length > 0
+                    ? [
+                        ...sections,
+                        ...(ungrouped.length > 0 ? [{ name: 'Unsorted', notes: ungrouped }] : []),
+                      ]
+                    : pageNotes.length > 0
+                      ? [{ name: '', notes: pageNotes }]
+                      : [];
 
-                    {currentPage === page.id && notesIn(page.id).length > 0 && (
-                      <ul class="subnote-list">
-                        {notesIn(page.id).map((note) => (
-                          <li>
-                            <a
-                              class:list={['subpage', 'subpage--note', { 'is-active': current === note.id }]}
-                              href={`/wiki/${note.id}`}
-                              aria-current={current === note.id ? 'page' : undefined}
-                            >
-                              <Icon name={note.icon} size={13} />
-                              <span class="subpage-title">{note.title}</span>
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
+                  return (
+                    <li>
+                      <a
+                        class:list={['subpage', { 'is-active': currentPage === page.id }]}
+                        href={`/subjects/${subject.id}/${page.slug}`}
+                        aria-current={currentPage === page.id ? 'page' : undefined}
+                      >
+                        <span class="subpage-avatar" style={subject.style} aria-hidden="true">
+                          <Icon name={page.icon} size={11} />
+                        </span>
+                        <span class="subpage-title">{page.name}</span>
+                        <span class="subpage-count">{pageNotes.length || ''}</span>
+                      </a>
+
+                      {currentPage === page.id && groups.length > 0 && (
+                        <div class="subnote-groups">
+                          {groups.map((group) => (
+                            <div class="subnote-group">
+                              {group.name && <h3 class="subnote-heading">{group.name}</h3>}
+                              <ul class="subnote-list">
+                                {group.notes.map((note) => (
+                                  <li>
+                                    <a
+                                      class:list={['subpage', 'subpage--note', { 'is-active': current === note.id }]}
+                                      href={`/wiki/${note.id}`}
+                                      aria-current={current === note.id ? 'page' : undefined}
+                                    >
+                                      <Icon name={note.icon} size={13} />
+                                      <span class="subpage-title">{note.title}</span>
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
 
                 {subject.notes
                   .filter((note) => !note.page || !subject.subpages.some((page) => page.id === note.page))
@@ -145,6 +173,26 @@ const notesIn = (pageId: string) => pages.filter((page) => page.page === pageId)
   const nav = document.querySelector<HTMLElement>('[data-nav]');
   const results = document.querySelector<HTMLElement>('[data-results]');
   const empty = document.querySelector<HTMLElement>('[data-results-empty]');
+  const activeNote = document.querySelector<HTMLElement>('.subnote-list .subpage.is-active');
+
+  // Bring the open note and its subheading into view without moving the page.
+  if (nav && activeNote) {
+    requestAnimationFrame(() => {
+      const group = activeNote.closest<HTMLElement>('.subnote-group');
+      const heading = group?.querySelector<HTMLElement>('.subnote-heading') ?? null;
+      const navRect = nav.getBoundingClientRect();
+      const noteRect = activeNote.getBoundingClientRect();
+      const headingRect = heading?.getBoundingClientRect();
+      const top = Math.min(headingRect?.top ?? noteRect.top, noteRect.top);
+      const bottom = Math.max(headingRect?.bottom ?? noteRect.bottom, noteRect.bottom);
+
+      if (top < navRect.top + 8) {
+        nav.scrollTop -= navRect.top + 8 - top;
+      } else if (bottom > navRect.bottom - 8) {
+        nav.scrollTop += bottom - (navRect.bottom - 8);
+      }
+    });
+  }
 
   if (input && results) {
     const rows = Array.from(results.querySelectorAll<HTMLElement>('[data-search-row]'));

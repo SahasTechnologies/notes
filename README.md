@@ -69,6 +69,7 @@ in `astro dev`. Both call the same handler (`src/integrations/wiki-api.mjs`).
 | `POST /api/wiki/section` | add a subheading to a page |
 | `POST /api/wiki/move` | move a note between subheadings |
 | `GET /api/wiki/data` | subjects, pages and notes |
+| `GET /api/wiki/download?slug=…` | one note as a Markdown file |
 | `GET /api/notes?slug=…` | one note plus rendered HTML |
 
 The API accepts JSON from the same origin. It is intentionally unauthenticated;

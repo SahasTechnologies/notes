@@ -46,8 +46,8 @@ html {
 body {
   margin: 0;
   height: 100dvh;
-  padding: 14px;
-  background: linear-gradient(160deg, #f2edfe 0%, #e8e1fb 48%, #ded4f8 100%);
+  padding: 0;
+  background: var(--surface);
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 16px;
@@ -124,8 +124,8 @@ pre {
   grid-template-columns: 266px minmax(0, 1fr);
   height: 100%;
   background: var(--surface);
-  border-radius: 14px;
-  box-shadow: 0 1px 2px rgba(20, 16, 45, 0.08), 0 30px 70px -40px rgba(47, 35, 96, 0.55);
+  border-radius: 0;
+  box-shadow: none;
   overflow: hidden;
 }
 
@@ -400,12 +400,41 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
+.subnote-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 1px 0 4px;
+  padding: 0 0 2px 18px;
+}
+
+.subnote-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.subnote-heading {
+  margin: 7px 0 2px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.subnote-group:first-child .subnote-heading {
+  margin-top: 2px;
+}
+
 .subnote-list {
   display: flex;
   flex-direction: column;
   gap: 1px;
   margin: 0;
-  padding: 0 0 2px 18px;
+  padding: 0;
   list-style: none;
 }
 
@@ -1021,9 +1050,31 @@ html.is-dragging-note [data-drop-section] {
   font-weight: 600;
 }
 
-.subpage-name:hover {
+.subpage-name a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.note-groups--overview {
+  margin-top: 0;
+  gap: 10px;
+}
+
+.note-groups--overview .note-group {
+  margin: 0;
+  padding: 0;
+}
+
+.note-groups--overview .note-group-title {
+  margin: 2px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-2);
+}
+
+.note-groups--overview .note-group-count {
+  font-size: 11px;
 }
 
 .subpage-head .subpage-count {
@@ -1183,7 +1234,7 @@ html.is-dragging-note [data-drop-section] {
 
 .note-title-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 14px;
 }
 
@@ -2059,8 +2110,11 @@ html.is-dragging-note [data-drop-section] {
 }
 
 .prose table {
+  display: block;
   width: 100%;
-  overflow: hidden;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--line);
   border-collapse: separate;
   border-spacing: 0;

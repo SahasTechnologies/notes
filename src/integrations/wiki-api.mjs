@@ -365,6 +365,22 @@ async function data() {
   return { ok: true, subjects, pages, notes };
 }
 
+function downloadNote(note) {
+  const title = string(note.title).replace(/\s+/g, ' ') || 'Untitled';
+  const body = String(note.body ?? '').replace(/\r\n/g, '\n').trim();
+  const filename = string(note.slug)
+    .replace(/\//g, '-')
+    .replace(/[^a-z0-9._-]+/gi, '-') || 'note';
+
+  return new Response(`# ${title}\n\n${body}\n`, {
+    headers: {
+      'content-type': 'text/markdown; charset=utf-8',
+      'content-disposition': `attachment; filename="${filename}.md"`,
+      'cache-control': 'no-store',
+    },
+  });
+}
+
 export async function handleWikiApi({ request, env, pathname }) {
   if (!env?.DATABASE_URL) {
     return json({ error: 'The wiki database is not configured for this deployment.' }, 503);
@@ -378,6 +394,17 @@ export async function handleWikiApi({ request, env, pathname }) {
   try {
     if (path === 'data' && method === 'GET') {
       return json(await data());
+    }
+
+    if (path === 'download') {
+      if (method !== 'GET') return bad('Method not allowed.', 405);
+
+      const slug = string(new URL(request.url).searchParams.get('slug'));
+      if (!slug) return bad('A note slug is required.', 400);
+
+      const note = await getNote(slug);
+      if (!note || note.draft) return bad('That note does not exist.', 404);
+      return downloadNote(note);
     }
 
     if (method === 'GET') return bad('Method not allowed.', 405);
