@@ -376,8 +376,11 @@ const createPdf = async (markdown) => {
   const tokens = markdownToTokens(markdown);
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
-  const regular = await document.embedFont(decodeInlineFont(mplusRegularData), { subset: true });
-  const bold = await document.embedFont(decodeInlineFont(mplusBoldData), { subset: true });
+  // Embed the full font. pdf-lib's subsetter drops glyphs for this font, which
+  // leaves blank letters in the PDF, so every character must come from the
+  // complete font file.
+  const regular = await document.embedFont(decodeInlineFont(mplusRegularData));
+  const bold = await document.embedFont(decodeInlineFont(mplusBoldData));
   const mono = regular;
   const width = 595.28;
   const height = 841.89;
