@@ -76,6 +76,33 @@ export function initNoteEditor(article: HTMLElement) {
   let baseTitle = '';
   let editRevision = 0;
   let blockDragActive = false;
+  let listShortcut: { list: HTMLElement; item: HTMLElement; marker: string } | null = null;
+
+  // CSS can see elements but not text nodes, so a block with words and a
+  // trailing <br> looked empty. Mark the blocks that truly have no text and
+  // let the placeholder style follow that mark.
+  const syncPlaceholders = () => {
+    if (!bodyEl) return;
+
+    const mark = (element: Element | null) => {
+      if (!(element instanceof HTMLElement)) return;
+      const hasText = (element.textContent ?? '').trim() !== '';
+      const hasOtherContent = element.querySelector(
+        'img, picture, video, audio, iframe, canvas, input, hr, table, pre, blockquote, details, svg',
+      );
+      element.toggleAttribute('data-empty', !hasText && !hasOtherContent);
+    };
+
+    mark(titleEl);
+    // The body hint belongs only to a body with no blocks. An empty list or a
+    // seed paragraph shows its own hint, so the body must not draw a second
+    // one over it.
+    bodyEl.toggleAttribute('data-empty', bodyEl.children.length === 0);
+    for (const child of Array.from(bodyEl.children)) {
+      if (child.tagName === 'P') mark(child);
+    }
+    bodyEl.querySelectorAll('[data-placeholder]').forEach((element) => mark(element));
+  };
 
   if (titleEl && bodyEl && statusEl && (slug || newNote)) {
     // The icon map is large, so the picker is only loaded when it is clicked.
@@ -138,6 +165,12 @@ export function initNoteEditor(article: HTMLElement) {
       });
     };
 
+    // The empty-block mark is editing UI, so keep it out of saved HTML.
+    const clearPlaceholderState = (root: HTMLElement) => {
+      root.removeAttribute('data-empty');
+      root.querySelectorAll('[data-empty]').forEach((element) => element.removeAttribute('data-empty'));
+    };
+
     const unwrapTableScrollers = (root: ParentNode) => {
       root.querySelectorAll<HTMLElement>('.table-scroll').forEach((wrapper) => {
         wrapper.replaceWith(...Array.from(wrapper.childNodes));
@@ -147,6 +180,7 @@ export function initNoteEditor(article: HTMLElement) {
     const cleanBlockMarkup = (node: HTMLElement) => {
       const clone = node.cloneNode(true) as HTMLElement;
       cleanRubyMarkup(clone);
+      clearPlaceholderState(clone);
       unwrapTableScrollers(clone);
       return clone.outerHTML;
     };
@@ -161,6 +195,7 @@ export function initNoteEditor(article: HTMLElement) {
         cell.removeAttribute('class');
         cell.removeAttribute('contenteditable');
         cell.removeAttribute('data-placeholder');
+        cell.removeAttribute('data-empty');
       });
       return clone.outerHTML;
     };
@@ -189,6 +224,7 @@ export function initNoteEditor(article: HTMLElement) {
       replacement: (_content, node) => {
         const clone = (node as HTMLElement).cloneNode(true) as HTMLElement;
         cleanRubyMarkup(clone);
+        clearPlaceholderState(clone);
         unwrapTableScrollers(clone);
         return `\n\n${clone.outerHTML}\n\n`;
       },
@@ -310,7 +346,9 @@ export function initNoteEditor(article: HTMLElement) {
       if (rubyPopover && !rubyPopover.hidden) closeRubyPopover();
       titleEl.textContent = latest.title;
       bodyEl.innerHTML = latest.html || '';
+      listShortcut = null;
       if (isEditing()) ensureEditableBody();
+      syncPlaceholders();
       sealRuby();
       upgradeImages();
       syncImageBaseline();
@@ -608,6 +646,78 @@ export function initNoteEditor(article: HTMLElement) {
       element.scrollIntoView({ block: 'nearest' });
     };
 
+    // Markdown-style list shortcuts: "1. " starts a numbered list, and "- ",
+    // "* " or "+ " starts a bullet list. Keep the marker so Backspace at the
+    // start of the item can turn the list back into that paragraph.
+    const tryListShortcut = () => {
+      if (!isEditing()) return;
+      const range = caretRange();
+      if (!range) return;
+      const block = topLevelOfNode(range.startContainer);
+      if (!block || block.tagName !== 'P' || block.parentElement !== bodyEl) return;
+      if (!block.contains(range.startContainer)) return;
+
+      const text = (block.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\u200b/g, '');
+      const match = text.match(/^(?:(\d{1,9})[.)]|[-*+])\s$/);
+      if (!match) return;
+
+      const tail = document.createRange();
+      tail.selectNodeContents(block);
+      tail.setStart(range.startContainer, range.startOffset);
+      if (tail.toString().replace(/\u00a0/g, ' ') !== '') return;
+
+      const list = document.createElement(match[1] ? 'ol' : 'ul');
+      const item = document.createElement('li');
+      item.appendChild(document.createElement('br'));
+      list.appendChild(item);
+      block.replaceWith(list);
+      placeCaret(item, true);
+      listShortcut = { list, item, marker: text.slice(0, -1) };
+      syncPlaceholders();
+    };
+
+    // Backspace at the start of the auto-created item undoes the shortcut and
+    // puts the typed marker back, so a literal "1. " or "- " still works.
+    const undoListShortcut = () => {
+      const state = listShortcut;
+      if (!state) return false;
+      if (!state.list.isConnected || !state.item.isConnected || state.list.children.length !== 1) {
+        listShortcut = null;
+        return false;
+      }
+
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return false;
+      const range = selection.getRangeAt(0);
+      if (!state.item.contains(range.startContainer)) return false;
+
+      const before = document.createRange();
+      before.selectNodeContents(state.item);
+      before.setEnd(range.startContainer, range.startOffset);
+      if (before.toString() !== '') return false;
+
+      const paragraph = document.createElement('p');
+      const marker = document.createTextNode(`${state.marker} `);
+      paragraph.appendChild(marker);
+      const children = Array.from(state.item.childNodes);
+      children.forEach((node, index) => {
+        if (node.nodeName === 'BR' && index === children.length - 1) return;
+        paragraph.appendChild(node.cloneNode(true));
+      });
+
+      state.list.replaceWith(paragraph);
+      const caret = document.createRange();
+      caret.setStart(marker, marker.length);
+      caret.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(caret);
+      listShortcut = null;
+      syncPlaceholders();
+      resetIdleRefresh();
+      schedule();
+      return true;
+    };
+
     const emptyParagraph = () => {
       const paragraph = document.createElement('p');
       paragraph.appendChild(document.createElement('br'));
@@ -683,6 +793,7 @@ export function initNoteEditor(article: HTMLElement) {
     };
 
     if (isEditing()) ensureEditableBody();
+    syncPlaceholders();
     sealRuby();
 
     // A syllabus point is a boxed block. Keep one empty paragraph below it so
@@ -696,6 +807,7 @@ export function initNoteEditor(article: HTMLElement) {
       const next = block.nextElementSibling;
       if (!next || next.classList.contains('syllabus-point')) {
         block.after(emptyParagraph());
+        syncPlaceholders();
       }
     };
 
@@ -1342,6 +1454,7 @@ export function initNoteEditor(article: HTMLElement) {
         bodyEl.appendChild(paragraph);
         placeCaret(paragraph);
       }
+      syncPlaceholders();
       if (selectedImage === block) selectedImage = null;
       hideHandle();
       schedule();
@@ -1854,7 +1967,8 @@ export function initNoteEditor(article: HTMLElement) {
         bodyEl.append(...nodes);
       }
 
-            if (caretTarget) placeCaret(caretTarget, caretAtStart);
+      syncPlaceholders();
+      if (caretTarget) placeCaret(caretTarget, caretAtStart);
 
       closeSlash();
       if (id !== 'image') schedule();
@@ -2246,6 +2360,10 @@ export function initNoteEditor(article: HTMLElement) {
       if (event.isComposing || event.keyCode === 229) return;
 
       if (event.key === 'Backspace' || event.key === 'Delete') {
+        if (event.key === 'Backspace' && undoListShortcut()) {
+          event.preventDefault();
+          return;
+        }
         if (selectedImage) {
           event.preventDefault();
           removeImage(selectedImage);
@@ -2335,7 +2453,11 @@ export function initNoteEditor(article: HTMLElement) {
     });
 
     bodyEl.addEventListener('input', (event) => {
-      if (!event.isComposing) wrapBareText();
+      if (!event.isComposing) {
+        wrapBareText();
+        if (event.inputType === 'insertText') tryListShortcut();
+      }
+      syncPlaceholders();
       if (slashPending) {
         slashPending = false;
         slashOpen = false;
@@ -2353,6 +2475,7 @@ export function initNoteEditor(article: HTMLElement) {
     bodyEl.addEventListener('compositionend', () => {
       if (!isEditing()) return;
       wrapBareText();
+      syncPlaceholders();
       resetIdleRefresh();
       schedule();
     });
@@ -2730,6 +2853,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     for (const element of [titleEl]) {
       element?.addEventListener('input', () => {
+        syncPlaceholders();
         resetIdleRefresh();
         schedule();
       });
@@ -2747,9 +2871,11 @@ export function initNoteEditor(article: HTMLElement) {
       if (editing) {
         ensureEditableBody();
         wrapBareText();
+        syncPlaceholders();
         sealRuby();
         resetIdleRefresh();
       } else {
+        listShortcut = null;
         closeRubyPopover();
         window.clearTimeout(idleTimer);
         clearEmptySeed();

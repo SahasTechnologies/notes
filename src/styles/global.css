@@ -1314,13 +1314,15 @@ html.is-dragging-note [data-drop-section] {
 }
 
 /* Placeholders sit at the caret, like a real placeholder, rather than pushing
-   the text along after them. */
+   the text along after them. A block can hold words and still have a <br>
+   child, and :only-child ignores text, so the editor marks blocks that truly
+   have no text with data-empty. */
 [contenteditable='true'][data-placeholder] {
   position: relative;
 }
 
 [contenteditable='true'][data-placeholder]:empty::before,
-[contenteditable='true'][data-placeholder]:has(> br:only-child)::before {
+[contenteditable='true'][data-placeholder][data-empty]::before {
   position: absolute;
   top: 0;
   left: 0;
@@ -1334,7 +1336,7 @@ html.is-dragging-note [data-drop-section] {
 }
 
 .prose[contenteditable='true'] > p:empty::before,
-.prose[contenteditable='true'] > p:has(> br:only-child)::before {
+.prose[contenteditable='true'] > p[data-empty]::before {
   position: absolute;
   top: 0;
   left: 0;
@@ -1348,7 +1350,7 @@ html.is-dragging-note [data-drop-section] {
 }
 
 .prose[contenteditable='true'] [data-placeholder]:empty::before,
-.prose[contenteditable='true'] [data-placeholder]:has(> br:only-child)::before {
+.prose[contenteditable='true'] [data-placeholder][data-empty]::before {
   position: absolute;
   top: 0;
   left: 0;
