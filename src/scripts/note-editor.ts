@@ -16,7 +16,9 @@ import {
   List,
   ListChecks,
   ListOrdered,
+  MessageSquare,
   Minus,
+  Sigma,
   Table,
   TextQuote,
   Trash2,
@@ -27,6 +29,7 @@ import {
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { slugify } from '../lib/markdown';
+import { renderMath, renderMathElement, renderMathPreview } from './math';
 
 // VS Code Light+ colours, the same palette the server's Shiki blocks use. The
 // theme is injected as a string so it never lands in the production CSS.
@@ -200,6 +203,17 @@ export function initNoteEditor(article: HTMLElement) {
       return clone.outerHTML;
     };
 
+    // Maths is stored as LaTeX, so the formula survives a save and can be
+    // exported again. The KaTeX output inside the element is ignored.
+    turndown.addRule('mathBlock', {
+      filter: (node) => node.nodeName === 'DIV' && node.classList.contains('math-block'),
+      replacement: (_content, node) => `\n\n\\[\n${(node as HTMLElement).dataset.tex ?? ''}\n\\]\n\n`,
+    });
+    turndown.addRule('mathInline', {
+      filter: (node) => node.nodeName === 'SPAN' && node.classList.contains('math'),
+      replacement: (_content, node) => `\\(${(node as HTMLElement).dataset.tex ?? ''}\\)`,
+    });
+
     // Image alignment and width, and per-cell table colours, have no plain
     // Markdown syntax. Keep those blocks as safe HTML so they round-trip.
     turndown.addRule('imageBlock', {
@@ -289,6 +303,12 @@ export function initNoteEditor(article: HTMLElement) {
     });
     turndown.addRule('boldTag', { filter: ['b'], replacement: (content) => `**${content}**` });
     turndown.addRule('italicTag', { filter: ['i'], replacement: (content) => `_${content}_` });
+    // A highlight has no Markdown syntax. Keep the tag so the subject colour
+    // still shows after a save and a reload.
+    turndown.addRule('highlightMark', {
+      filter: ['mark'],
+      replacement: (content) => `<mark>${content}</mark>`,
+    });
     // Ruby readings have no Markdown syntax. Keep the whole element as HTML so
     // the reading survives a save, a reload and the Markdown download.
     turndown.addRule('rubyReading', {
@@ -346,6 +366,7 @@ export function initNoteEditor(article: HTMLElement) {
       if (rubyPopover && !rubyPopover.hidden) closeRubyPopover();
       titleEl.textContent = latest.title;
       bodyEl.innerHTML = latest.html || '';
+      renderMath(bodyEl);
       listShortcut = null;
       if (isEditing()) ensureEditableBody();
       syncPlaceholders();
@@ -1143,6 +1164,7 @@ export function initNoteEditor(article: HTMLElement) {
       | 'syllabus'
       | 'divider'
       | 'table'
+      | 'equation'
       | 'code'
       | 'image';
 
@@ -1160,6 +1182,7 @@ export function initNoteEditor(article: HTMLElement) {
       syllabus: 'syllabus point exam lightbulb',
       divider: 'hr rule separator',
       table: 'grid rows columns cells',
+      equation: 'maths math chemistry latex formula ce',
       code: 'snippet pre mono',
       image: 'picture photo media',
     };
@@ -1176,10 +1199,11 @@ export function initNoteEditor(article: HTMLElement) {
       { id: 'ol', title: 'Numbered list', hint: 'Create a list with numbering.', icon: ListOrdered, group: 'basic' },
       { id: 'toggle', title: 'Toggle list', hint: 'Hide content under a heading.', icon: ChevronRight, group: 'basic' },
       { id: 'quote', title: 'Quote', hint: 'Capture a quote.', icon: TextQuote, group: 'basic' },
-      { id: 'callout', title: 'Callout', hint: 'Make writing stand out.', icon: Lightbulb, group: 'basic' },
+      { id: 'callout', title: 'Callout', hint: 'Make writing stand out.', icon: MessageSquare, group: 'basic' },
       { id: 'syllabus', title: 'Syllabus point', hint: 'Highlight one syllabus point.', icon: Lightbulb, group: 'basic' },
       { id: 'divider', title: 'Divider', hint: 'Visually divide blocks.', icon: Minus, group: 'basic' },
       { id: 'table', title: 'Table', hint: 'Add a simple table.', icon: Table, group: 'basic' },
+      { id: 'equation', title: 'Equation', hint: 'Write a LaTeX maths or chemistry formula.', icon: Sigma, group: 'basic' },
       { id: 'code', title: 'Code', hint: 'Capture a code snippet.', icon: Code, group: 'media' },
       { id: 'image', title: 'Image', hint: 'Upload an image to the image host.', icon: Image, group: 'media' },
     ];
@@ -1608,7 +1632,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     let slashOpen = false;
     let slashPending = false;
-    let slashAnchor: { node: Node; offset: number } | null = null;
+    let slashAnchor: { block: HTMLElement; start: number } | null = null;
     let slashIndex = 0;
 
     const items = () => Array.from(menu.querySelectorAll<HTMLButtonElement>('.slash-item'));
@@ -1709,16 +1733,35 @@ export function initNoteEditor(article: HTMLElement) {
       if (wasOpen && dirty) schedule();
     };
 
-    const commandText = (anchor: { node: Node; offset: number }, caret: Range): string | null => {
-      if (!anchor.node.isConnected) return null;
-      if (blockOf(anchor.node) !== blockOf(caret.startContainer)) return null;
+    // A slash command must survive text inserted at the same point. A node and
+    // offset pair can point past a new text node, so remember the character
+    // offset in the block and find that place again on every update.
+    const positionAtTextOffset = (block: HTMLElement, offset: number): { node: Node; offset: number } => {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      let remaining = Math.max(0, offset);
+      let last: Text | null = null;
+
+      while (walker.nextNode()) {
+        const text = walker.currentNode as Text;
+        const length = (text.textContent ?? '').length;
+        if (remaining <= length) return { node: text, offset: remaining };
+        remaining -= length;
+        last = text;
+      }
+
+      if (last) return { node: last, offset: last.length };
+      return { node: block, offset: 0 };
+    };
+
+    const commandText = (anchor: { block: HTMLElement; start: number }, caret: Range): string | null => {
+      if (!anchor.block.isConnected || !bodyEl.contains(anchor.block)) return null;
+      if (blockOf(caret.startContainer) !== anchor.block) return null;
 
       try {
+        const start = positionAtTextOffset(anchor.block, anchor.start);
         const range = document.createRange();
-        range.setStart(anchor.node, anchor.offset);
+        range.setStart(start.node, start.offset);
         range.setEnd(caret.startContainer, caret.startOffset);
-
-        if (!bodyEl.contains(range.commonAncestorContainer)) return null;
 
         const text = range.toString();
         if (!text.startsWith('/') || text.includes('\n')) return null;
@@ -1732,10 +1775,11 @@ export function initNoteEditor(article: HTMLElement) {
       const caret = caretRange();
       const anchor = slashAnchor;
 
-      if (caret && anchor?.node.isConnected) {
+      if (caret && anchor?.block.isConnected && blockOf(caret.startContainer) === anchor.block) {
         try {
+          const start = positionAtTextOffset(anchor.block, anchor.start);
           const range = document.createRange();
-          range.setStart(anchor.node, anchor.offset);
+          range.setStart(start.node, start.offset);
           range.setEnd(caret.startContainer, caret.startOffset);
           range.deleteContents();
 
@@ -1784,48 +1828,51 @@ export function initNoteEditor(article: HTMLElement) {
       }
 
       const current = blockOf(caret.startContainer);
+      const listItem = current?.closest<HTMLElement>('li') ?? null;
+      const inListItem = Boolean(listItem && bodyEl.contains(listItem));
       const textBefore = (current?.textContent ?? '').trim();
 
-      const remove = document.createRange();
-      remove.setStart(anchor.node, anchor.offset);
-      remove.setEnd(caret.startContainer, caret.startOffset);
-      const command = remove.toString();
-      remove.deleteContents();
+      if (!anchor.block.isConnected || !current || blockOf(caret.startContainer) !== anchor.block) {
+        closeSlash();
+        return;
+      }
+
+      let command = '';
+      try {
+        const start = positionAtTextOffset(anchor.block, anchor.start);
+        const remove = document.createRange();
+        remove.setStart(start.node, start.offset);
+        remove.setEnd(caret.startContainer, caret.startOffset);
+        command = remove.toString();
+        remove.deleteContents();
+      } catch {
+        closeSlash();
+        return;
+      }
 
       let onlyCommand = textBefore === command.trim();
       let target: HTMLElement | null = onlyCommand ? current : topLevel(current);
 
       if (onlyCommand && current) current.textContent = '';
 
-      if (current?.tagName === 'LI') {
-        // A slash command inside a list item continues that list.
-        if (id === 'ul' || id === 'ol') {
-          closeSlash();
-          placeCaret(current);
-          schedule();
-          return;
-        }
-
-        // Headings, quotes, code and dividers are not valid inside a <ul>, so
-        // lift the block out: replace a list that only held this item, or put
-        // the block after a list that still has content.
-        const list = current.parentElement;
-        if (list && (list.tagName === 'UL' || list.tagName === 'OL')) {
-          if (!(current.textContent ?? '').trim()) current.remove();
-
-          if (list.children.length === 0) {
-            target = list;
-            onlyCommand = true;
-          } else {
-            target = topLevel(list) ?? list;
-            onlyCommand = false;
-          }
-        }
+      // Find the block that sits directly in the list item. A slash command
+      // can be inside a paragraph, quote or callout that the item holds.
+      let itemBlock: HTMLElement | null = null;
+      if (inListItem && listItem) {
+        itemBlock = current;
+        while (itemBlock && itemBlock.parentElement !== listItem) itemBlock = itemBlock.parentElement;
+        if (itemBlock?.parentElement !== listItem) itemBlock = null;
       }
+
+      // A list item can hold any block (an image, quote, callout, table and so
+      // on), so keep the new block inside that item. Lifting it out would
+      // break the dot point the person typed it in.
+      if (inListItem) target = null;
 
       const nodes: HTMLElement[] = [];
       let caretTarget: HTMLElement | null = null;
       let caretAtStart = false;
+      let pendingMath: HTMLElement | null = null;
 
       switch (id) {
         case 'text':
@@ -1883,7 +1930,6 @@ export function initNoteEditor(article: HTMLElement) {
         case 'callout': {
           const callout = document.createElement('div');
           callout.className = 'callout';
-          callout.dataset.icon = '💡';
           const paragraph = emptyParagraph();
           paragraph.dataset.placeholder = 'Write something…';
           callout.appendChild(paragraph);
@@ -1951,6 +1997,17 @@ export function initNoteEditor(article: HTMLElement) {
           caretTarget = after;
           break;
         }
+        case 'equation': {
+          const equation = document.createElement('div');
+          equation.className = 'math-block';
+          equation.dataset.tex = '';
+          equation.setAttribute('contenteditable', 'false');
+          const after = emptyParagraph();
+          nodes.push(equation, after);
+          caretTarget = after;
+          pendingMath = equation;
+          break;
+        }
         case 'divider': {
           const hr = document.createElement('hr');
           const paragraph = emptyParagraph();
@@ -1960,7 +2017,16 @@ export function initNoteEditor(article: HTMLElement) {
         }
       }
 
-      if (target) {
+      if (listItem) {
+        if (onlyCommand) {
+          if (itemBlock && itemBlock !== listItem) itemBlock.remove();
+          listItem.append(...nodes);
+        } else if (itemBlock && itemBlock !== listItem) {
+          itemBlock.after(...nodes);
+        } else {
+          listItem.append(...nodes);
+        }
+      } else if (target) {
         if (onlyCommand) target.replaceWith(...nodes);
         else target.after(...nodes);
       } else {
@@ -1972,6 +2038,7 @@ export function initNoteEditor(article: HTMLElement) {
 
       closeSlash();
       if (id !== 'image') schedule();
+      if (pendingMath) openMathDialog(pendingMath, { isNew: true, display: true });
     };
 
     const chooseActive = () => {
@@ -2410,11 +2477,21 @@ export function initNoteEditor(article: HTMLElement) {
 
       if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
         const caret = caretRange();
-        if (caret && !within(caret.startContainer, 'pre, table')) {
+        const block = caret ? blockOf(caret.startContainer) : null;
+        if (caret && block && !within(caret.startContainer, 'pre, table')) {
+          const before = document.createRange();
+          before.selectNodeContents(block);
+          before.setEnd(caret.startContainer, caret.startOffset);
           closeSlash();
-          slashAnchor = { node: caret.startContainer, offset: caret.startOffset };
+          slashAnchor = { block, start: before.toString().length };
           slashPending = true;
         }
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'h') {
+        event.preventDefault();
+        wrapHighlight();
+        return;
       }
 
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && /^[bie]$/i.test(event.key)) {
@@ -2483,6 +2560,7 @@ export function initNoteEditor(article: HTMLElement) {
     /* -- the bubble that appears over a selection ------------------------- */
 
     const bubble = article.querySelector<HTMLElement>('[data-format-bar]');
+    const highlightButton = bubble?.querySelector<HTMLButtonElement>('[data-command="highlight"]') ?? null;
     let selectedCell: HTMLElement | null = null;
 
     const cellAtCaret = (): HTMLElement | null => {
@@ -2494,6 +2572,18 @@ export function initNoteEditor(article: HTMLElement) {
       return cell && bodyEl.contains(cell) ? cell : null;
     };
 
+    const markInRange = (range: Range): HTMLElement | null => {
+      const startElement =
+        range.startContainer instanceof HTMLElement
+          ? range.startContainer
+          : range.startContainer.parentElement;
+      const endElement =
+        range.endContainer instanceof HTMLElement ? range.endContainer : range.endContainer.parentElement;
+      const startMark = startElement?.closest<HTMLElement>('mark') ?? null;
+      const endMark = endElement?.closest<HTMLElement>('mark') ?? null;
+      return startMark && startMark === endMark ? startMark : null;
+    };
+
     const updateBubble = () => {
       if (!bubble) return;
       if (!isEditing()) {
@@ -2503,6 +2593,8 @@ export function initNoteEditor(article: HTMLElement) {
 
       let mode: 'text' | 'image' | 'table' | null = null;
       let rect: DOMRect | null = null;
+      let highlighted = false;
+      let canHighlight = true;
 
       if (selectedImage?.isConnected) {
         mode = 'image';
@@ -2530,6 +2622,17 @@ export function initNoteEditor(article: HTMLElement) {
 
           rect = range.getBoundingClientRect();
           mode = 'text';
+          highlighted = Boolean(markInRange(range));
+          const startElement =
+            range.startContainer instanceof HTMLElement
+              ? range.startContainer
+              : range.startContainer.parentElement;
+          const endElement =
+            range.endContainer instanceof HTMLElement
+              ? range.endContainer
+              : range.endContainer.parentElement;
+          canHighlight =
+            !startElement?.closest('pre, code, rt, rp') && !endElement?.closest('pre, code, rt, rp');
         }
       }
 
@@ -2546,6 +2649,11 @@ export function initNoteEditor(article: HTMLElement) {
       bubble.querySelectorAll<HTMLButtonElement>('[data-image-align]').forEach((button) => {
         button.classList.toggle('is-active', button.dataset.imageAlign === selectedImage?.dataset.align);
       });
+      if (highlightButton) {
+        highlightButton.hidden = !canHighlight;
+        highlightButton.classList.toggle('is-active', highlighted && canHighlight);
+        highlightButton.setAttribute('aria-pressed', String(highlighted && canHighlight));
+      }
       const activeColor = selectedCell?.dataset.color ?? 'default';
       bubble.querySelectorAll<HTMLButtonElement>('[data-cell-color]').forEach((button) => {
         button.classList.toggle('is-active', button.dataset.cellColor === activeColor);
@@ -2568,6 +2676,97 @@ export function initNoteEditor(article: HTMLElement) {
       if (color === 'default') delete cell.dataset.color;
       else cell.dataset.color = color;
       selectedCell = cell;
+      schedule();
+      updateBubble();
+    };
+
+    const wrapHighlight = () => {
+      if (!isEditing()) return;
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+
+      const range = selection.getRangeAt(0);
+      if (!bodyEl.contains(range.commonAncestorContainer) || slashOpen) return;
+      if (!range.toString().trim()) return;
+
+      // Clicking again on a highlighted range removes the mark. If only part
+      // of the mark is selected, keep the rest highlighted and split it.
+      const existing = markInRange(range);
+      if (existing) {
+        const before = document.createRange();
+        before.selectNodeContents(existing);
+        before.setEnd(range.startContainer, range.startOffset);
+        const after = document.createRange();
+        after.selectNodeContents(existing);
+        after.setStart(range.endContainer, range.endOffset);
+
+        const beforePart = before.cloneContents();
+        const middlePart = range.cloneContents();
+        const afterPart = after.cloneContents();
+        const middleLast = middlePart.lastChild;
+
+        const beforeMark = beforePart.childNodes.length ? document.createElement('mark') : null;
+        if (beforeMark) beforeMark.append(beforePart);
+        const afterMark = afterPart.childNodes.length ? document.createElement('mark') : null;
+        if (afterMark) afterMark.append(afterPart);
+
+        const pieces: Node[] = [];
+        if (beforeMark) pieces.push(beforeMark);
+        pieces.push(middlePart);
+        if (afterMark) pieces.push(afterMark);
+        existing.replaceWith(...pieces);
+
+        const caretTarget = afterMark ?? middleLast ?? beforeMark;
+        if (caretTarget?.isConnected) {
+          const after = document.createRange();
+          after.setStartAfter(caretTarget);
+          after.collapse(true);
+          selection.removeAllRanges();
+          selection.addRange(after);
+        }
+        schedule();
+        updateBubble();
+        return;
+      }
+
+      // Wrap each selected text node on its own. A selection can cross a list
+      // item, a table cell or a bold word, and a mark must not hold blocks.
+      const walker = document.createTreeWalker(bodyEl, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => {
+          const text = node as Text;
+          if (!text.nodeValue) return NodeFilter.FILTER_REJECT;
+          const parent = text.parentElement;
+          if (!parent || parent.closest('pre, code, rt, rp, mark, script, style, .image-block')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return range.intersectsNode(text) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        },
+      });
+
+      const texts: Text[] = [];
+      let node: Node | null;
+      while ((node = walker.nextNode())) texts.push(node as Text);
+
+      const marks: HTMLElement[] = [];
+      for (const text of texts) {
+        const piece = document.createRange();
+        piece.selectNodeContents(text);
+        if (text === range.startContainer) piece.setStart(text, range.startOffset);
+        if (text === range.endContainer) piece.setEnd(text, range.endOffset);
+        if (piece.collapsed || !piece.toString()) continue;
+
+        const mark = document.createElement('mark');
+        mark.appendChild(piece.extractContents());
+        piece.insertNode(mark);
+        marks.push(mark);
+      }
+
+      if (marks.length === 0) return;
+      const after = document.createRange();
+      after.setStartAfter(marks[marks.length - 1]);
+      after.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(after);
       schedule();
       updateBubble();
     };
@@ -2787,6 +2986,238 @@ export function initNoteEditor(article: HTMLElement) {
     }, { passive: true });
     window.addEventListener('resize', positionRubyPopup);
 
+    /* -- equations --------------------------------------------------------- */
+
+    const mathPopover = article.querySelector<HTMLElement>('[data-math-popover]');
+    const mathInput = article.querySelector<HTMLTextAreaElement>('[data-math-input]');
+    const mathApply = article.querySelector<HTMLButtonElement>('[data-math-apply]');
+    const mathCancel = article.querySelector<HTMLButtonElement>('[data-math-cancel]');
+    const mathRemove = article.querySelector<HTMLButtonElement>('[data-math-remove]');
+    const mathPreview = article.querySelector<HTMLElement>('[data-math-preview]');
+    const mathError = article.querySelector<HTMLElement>('[data-math-error]');
+    let mathTarget: HTMLElement | null = null;
+    let mathRange: Range | null = null;
+    let mathAnchor: DOMRect | null = null;
+    let mathIsNew = false;
+    let mathDisplay = false;
+
+    const positionMathDialog = () => {
+      if (!mathPopover) return;
+      const rect = mathTarget?.isConnected ? mathTarget.getBoundingClientRect() : mathAnchor;
+      if (!rect) return;
+
+      const width = mathPopover.offsetWidth || 320;
+      const height = mathPopover.offsetHeight || 200;
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      let top = rect.bottom + 8;
+      if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 8);
+      mathPopover.style.left = `${left}px`;
+      mathPopover.style.top = `${top}px`;
+    };
+
+    const pushMathPreview = () => {
+      if (!mathInput || !mathPreview) return;
+      renderMathPreview(mathPreview, mathInput.value, mathDisplay);
+    };
+
+    const openMathDialog = (
+      target: HTMLElement | null,
+      options: { range?: Range; tex?: string; isNew?: boolean; display?: boolean } = {},
+    ) => {
+      if (!mathPopover || !mathInput || !mathApply || !mathRemove) return;
+      mathTarget = target;
+      mathRange = options.range?.cloneRange() ?? null;
+      mathIsNew = Boolean(options.isNew);
+      mathDisplay = options.display ?? Boolean(target?.classList.contains('math-block'));
+      const rangeRect = !target && mathRange ? mathRange.getBoundingClientRect() : null;
+      mathAnchor = rangeRect && (rangeRect.width > 0 || rangeRect.height > 0) ? rangeRect : null;
+
+      mathInput.value = options.tex ?? (target?.dataset.tex ?? '');
+      mathRemove.hidden = !(target?.dataset.tex ?? '').trim();
+      if (mathError) mathError.textContent = '';
+      mathApply.disabled = !mathInput.value.trim();
+      pushMathPreview();
+      mathPopover.hidden = false;
+      positionMathDialog();
+      mathInput.focus({ preventScroll: true });
+      mathInput.select();
+    };
+
+    const closeMathDialog = (removeEmpty = false) => {
+      if (!mathPopover) return;
+      if (removeEmpty && mathTarget && mathIsNew && !(mathTarget.dataset.tex ?? '').trim()) {
+        mathTarget.remove();
+        syncPlaceholders();
+      }
+      mathPopover.hidden = true;
+      if (mathError) mathError.textContent = '';
+      mathTarget = null;
+      mathRange = null;
+      mathAnchor = null;
+      mathIsNew = false;
+    };
+
+    const applyMath = () => {
+      if (!isEditing() || !mathInput) return;
+      const tex = mathInput.value.trim();
+      if (!tex) {
+        if (mathError) mathError.textContent = 'Enter a formula first.';
+        mathInput.focus();
+        return;
+      }
+
+      if (mathTarget?.isConnected) {
+        const target = mathTarget;
+        target.dataset.tex = tex;
+        delete target.dataset.mathReady;
+        target.setAttribute('contenteditable', 'false');
+        renderMathElement(target);
+        const after = document.createRange();
+        if (target.tagName === 'DIV' && target.nextSibling) after.setStartBefore(target.nextSibling);
+        else after.setStartAfter(target);
+        after.collapse(true);
+        closeMathDialog();
+        focusBodyAt(after);
+      } else if (mathRange && mathRange.startContainer.isConnected) {
+        const contents = mathRange.cloneContents();
+        if (contents.querySelector('p, div, li, ul, ol, table, pre, blockquote, h1, h2, h3, h4, h5, h6, hr, img')) {
+          if (mathError) mathError.textContent = 'Select text inside one paragraph.';
+          return;
+        }
+
+        const span = document.createElement('span');
+        span.className = 'math';
+        span.dataset.tex = tex;
+        span.setAttribute('contenteditable', 'false');
+        mathRange.deleteContents();
+        mathRange.insertNode(span);
+        renderMathElement(span);
+        // Keep one space after the formula, so it does not touch the next word
+        // or sit before a full stop.
+        const next = span.nextSibling;
+        const nextText = next?.textContent ?? '';
+        const after = document.createRange();
+        if (!nextText || !/^[\s.,;:!?)\]}、。，；：！？）]/.test(nextText)) {
+          const space = document.createTextNode(' ');
+          span.after(space);
+          after.setStart(space, 1);
+        } else if (/^\s/.test(nextText)) {
+          after.setStart(next!, 0);
+        } else {
+          after.setStartAfter(span);
+        }
+        after.collapse(true);
+        closeMathDialog();
+        focusBodyAt(after);
+      } else {
+        closeMathDialog();
+        return;
+      }
+
+      syncPlaceholders();
+      schedule();
+      updateBubble();
+    };
+
+    const removeMath = () => {
+      if (!isEditing() || !mathTarget?.isConnected) return;
+      const target = mathTarget;
+      const parent = target.parentElement;
+      const next = target.nextSibling;
+      target.remove();
+
+      const after = document.createRange();
+      if (next?.isConnected) {
+        after.setStartBefore(next);
+      } else if (parent) {
+        after.selectNodeContents(parent);
+        after.collapse(false);
+      }
+      after.collapse(true);
+      closeMathDialog();
+      if (parent?.isConnected) focusBodyAt(after);
+      else bodyEl.focus();
+      syncPlaceholders();
+      schedule();
+      updateBubble();
+    };
+
+    const cancelMath = () => {
+      const target = mathTarget;
+      const range = mathRange;
+      const next = target?.nextSibling ?? null;
+      closeMathDialog(true);
+      if (range && range.startContainer.isConnected) focusBodyAt(range);
+      else if (next instanceof HTMLElement) placeCaret(next, true);
+      else bodyEl.focus();
+    };
+
+    const openMathFromSelection = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+
+      const range = selection.getRangeAt(0);
+      if (!bodyEl.contains(range.commonAncestorContainer) || slashOpen) return;
+      const node = range.startContainer;
+      const element = node instanceof HTMLElement ? node : (node.parentElement ?? null);
+      if (element?.closest('pre, code')) {
+        setStatus('Equations work on normal text, not code.', 'error');
+        return;
+      }
+      if (element?.closest('[data-tex]')) {
+        setStatus('Press the formula to edit it.', 'error');
+        return;
+      }
+
+      openMathDialog(null, { range, tex: range.toString().trim() });
+    };
+
+    mathInput?.addEventListener('input', () => {
+      if (mathApply) mathApply.disabled = !mathInput.value.trim();
+      if (mathError) mathError.textContent = '';
+      pushMathPreview();
+    });
+
+    mathInput?.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        applyMath();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelMath();
+      }
+    });
+
+    mathApply?.addEventListener('click', applyMath);
+    mathCancel?.addEventListener('click', cancelMath);
+    mathRemove?.addEventListener('click', removeMath);
+
+    document.addEventListener('mousedown', (event) => {
+      if (!mathPopover || mathPopover.hidden) return;
+      const target = event.target as Node;
+      if (mathPopover.contains(target) || bubble?.contains(target)) return;
+      closeMathDialog(true);
+    });
+
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (mathPopover && !mathPopover.hidden) positionMathDialog();
+      },
+      { passive: true },
+    );
+    window.addEventListener('resize', positionMathDialog);
+
+    bodyEl.addEventListener('click', (event) => {
+      if (!isEditing()) return;
+      const element = (event.target as Element | null)?.closest<HTMLElement>('.math, .math-block');
+      if (!element || !bodyEl.contains(element)) return;
+      event.preventDefault();
+      openMathDialog(element);
+    });
+
     bubble?.addEventListener('mousedown', (event) => event.preventDefault());
 
     bubble?.querySelectorAll<HTMLButtonElement>('[data-command]').forEach((button) => {
@@ -2797,12 +3228,19 @@ export function initNoteEditor(article: HTMLElement) {
           openRubyPopover();
           return;
         }
+        if (command === 'equation') {
+          if (rubyPopover && !rubyPopover.hidden) closeRubyPopover();
+          openMathFromSelection();
+          return;
+        }
 
         if (rubyPopover && !rubyPopover.hidden) closeRubyPopover(true);
         bodyEl.focus();
 
         if (command === 'bold' || command === 'italic') {
           document.execCommand(command);
+        } else if (command === 'highlight') {
+          wrapHighlight();
         } else if (command === 'code') {
           wrapCode();
         }
@@ -2877,6 +3315,7 @@ export function initNoteEditor(article: HTMLElement) {
       } else {
         listShortcut = null;
         closeRubyPopover();
+        closeMathDialog();
         window.clearTimeout(idleTimer);
         clearEmptySeed();
       }
@@ -2913,6 +3352,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     window.addEventListener('pagehide', flush);
 
+    renderMath(bodyEl);
     upgradeImages();
     syncImageBaseline();
 

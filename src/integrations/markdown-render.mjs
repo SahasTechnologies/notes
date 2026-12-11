@@ -1,5 +1,6 @@
 import { Marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
+import { mathExtensions } from '../lib/math-markdown.mjs';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -47,6 +48,8 @@ const markdown = new Marked({
   },
 });
 
+markdown.use({ extensions: mathExtensions });
+
 const sanitizeOptions = {
   allowedTags: [
     ...sanitizeHtml.defaults.allowedTags,
@@ -65,7 +68,8 @@ const sanitizeOptions = {
   allowedAttributes: {
     a: ['href', 'title', 'rel'],
     img: ['src', 'alt', 'title', 'loading', 'width'],
-    div: ['class', 'data-icon', 'data-align'],
+    div: ['class', 'data-icon', 'data-align', 'data-tex'],
+    span: ['class', 'data-tex'],
     th: ['data-color'],
     td: ['data-color'],
     summary: ['data-placeholder'],
@@ -75,7 +79,8 @@ const sanitizeOptions = {
     input: ['type', 'checked', 'disabled'],
   },
   allowedClasses: {
-    div: ['callout', 'syllabus-point', 'image-block', 'table-scroll'],
+    div: ['callout', 'syllabus-point', 'image-block', 'table-scroll', 'math-block'],
+    span: ['math'],
     code: ['language-*'],
     pre: ['language-*'],
   },

@@ -1,5 +1,5 @@
 ---
-import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Italic } from '@lucide/astro';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Highlighter, Italic, Sigma } from '@lucide/astro';
 import Icon from './Icon.astro';
 import IconPicker from './IconPicker.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
@@ -92,6 +92,19 @@ const title = page ? `New note · ${page.name}` : `New note · ${subject.name}`;
         <button type="button" data-command="code" title="Inline code" aria-label="Inline code">
           <Code size={14} stroke-width={2.2} aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          data-command="highlight"
+          title="Highlight (Ctrl+Shift+H)"
+          aria-label="Highlight text"
+          aria-keyshortcuts="Control+Shift+H Meta+Shift+H"
+          aria-pressed="false"
+        >
+          <Highlighter size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-command="equation" title="Equation (LaTeX)" aria-label="Make equation">
+          <Sigma size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
       </div>
       <div class="bubble-group" data-bubble-group="image" hidden>
         <button type="button" data-image-align="left" title="Align left" aria-label="Align image left">
@@ -115,6 +128,25 @@ const title = page ? `New note · ${page.name}` : `New note · ${subject.name}`;
         <button type="button" class="cell-color cell-color--purple" data-cell-color="purple" title="Purple cell" aria-label="Purple cell" />
         <button type="button" class="cell-color cell-color--pink" data-cell-color="pink" title="Pink cell" aria-label="Pink cell" />
         <button type="button" class="cell-color cell-color--red" data-cell-color="red" title="Red" aria-label="Red cell" />
+      </div>
+    </div>
+
+    <div class="math-popover" data-math-popover role="dialog" aria-label="Equation" hidden>
+      <label class="math-label" for="math-tex">LaTeX formula</label>
+      <textarea
+        id="math-tex"
+        class="math-input"
+        data-math-input
+        rows="3"
+        placeholder="\\ce{2H2 + O2 -> 2H2O}"
+        spellcheck="false"
+      ></textarea>
+      <div class="math-preview" data-math-preview aria-hidden="true"></div>
+      <p class="math-error" data-math-error role="status" aria-live="polite"></p>
+      <div class="ruby-actions">
+        <button class="btn btn--raised btn--sm ruby-remove" type="button" data-math-remove hidden>Remove</button>
+        <button class="btn btn--raised btn--sm" type="button" data-math-cancel>Cancel</button>
+        <button class="btn btn--primary btn--sm" type="button" data-math-apply>Apply</button>
       </div>
     </div>
 

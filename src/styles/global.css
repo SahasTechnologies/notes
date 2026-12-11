@@ -1484,6 +1484,15 @@ html.is-dragging-note [data-drop-section] {
   background: var(--active);
 }
 
+.bubble-bar button[data-command='highlight'] {
+  color: var(--ink, var(--text-2));
+}
+
+.bubble-bar button[data-command='highlight']:hover,
+.bubble-bar button[data-command='highlight'].is-active {
+  background: var(--soft, var(--active));
+}
+
 .bubble-group {
   display: flex;
   align-items: center;
@@ -1622,6 +1631,113 @@ html.is-dragging-note [data-drop-section] {
 .ruby-remove {
   margin-right: auto;
   color: var(--muted);
+}
+
+/* Equations --------------------------------------------------------------- */
+
+.prose .math {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 1px;
+  vertical-align: baseline;
+  border-radius: 3px;
+}
+
+.prose .math-block {
+  margin: 0.9em 0;
+  padding: 1px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 4px;
+}
+
+.prose .math-block .katex-display {
+  margin: 0.35em 0;
+}
+
+.prose[contenteditable='true'] .math,
+.prose[contenteditable='true'] .math-block {
+  cursor: pointer;
+}
+
+.prose[contenteditable='true'] .math:hover,
+.prose[contenteditable='true'] .math-block:hover {
+  background: var(--hover);
+}
+
+.math-popover {
+  position: fixed;
+  z-index: 70;
+  width: 336px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  box-shadow: 0 12px 32px rgba(55, 53, 47, 0.16), 0 2px 6px rgba(55, 53, 47, 0.08);
+}
+
+.math-popover[hidden] {
+  display: none;
+}
+
+.math-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.math-input {
+  display: block;
+  width: 100%;
+  min-height: 58px;
+  max-height: 160px;
+  padding: 6px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  outline: none;
+  resize: vertical;
+}
+
+.math-input:focus {
+  border-color: var(--text-2);
+  box-shadow: 0 0 0 2px var(--hover);
+}
+
+.math-preview {
+  max-height: 108px;
+  margin-top: 7px;
+  padding: 6px 8px;
+  overflow: auto;
+  font-size: 13px;
+  background: var(--hover);
+  border-radius: 5px;
+}
+
+.math-preview:empty {
+  display: none;
+}
+
+.math-preview .katex-display {
+  margin: 0.3em 0;
+}
+
+.math-error {
+  min-height: 0;
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #b23b3b;
+}
+
+.math-error:empty {
+  display: none;
 }
 
 /* The slash menu ---------------------------------------------------------- */
@@ -1963,6 +2079,19 @@ html.is-dragging-note [data-drop-section] {
   margin-top: 14px;
 }
 
+/* A highlight takes the subject's own band colour, so it changes with the
+   subject and stays correct in the reading view. */
+.prose mark {
+  padding: 0.02em 0.08em;
+  color: inherit;
+  background: color-mix(in srgb, var(--band, #f2c94c) 45%, white);
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
 .prose img {
   display: block;
   max-width: 100%;
@@ -2294,9 +2423,13 @@ html.is-dragging-note [data-drop-section] {
 .prose .callout::before {
   grid-column: 1;
   grid-row: 1;
-  font-size: 16px;
-  line-height: 1.7;
-  content: attr(data-icon);
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  background-color: var(--muted);
+  content: '';
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .prose .callout > * {

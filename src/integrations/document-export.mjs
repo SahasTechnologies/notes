@@ -1,10 +1,22 @@
-import fontkit from '@pdf-lib/fontkit';
-import { BorderStyle, Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { BorderStyle, Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, UnderlineType, WidthType } from 'docx';
+import { parseDocument } from 'htmlparser2';
+import { liteAdaptor } from 'mathjax-full/js/adaptors/liteAdaptor.js';
+import { RegisterHTMLHandler } from 'mathjax-full/js/handlers/html.js';
+import { mathjax } from 'mathjax-full/js/mathjax.js';
 import { marked } from 'marked';
-import { PDFDocument, rgb } from 'pdf-lib';
-import sanitizeHtml from 'sanitize-html';
+import { TeX } from 'mathjax-full/js/input/tex.js';
+import { AllPackages } from 'mathjax-full/js/input/tex/AllPackages.js';
+import { SVG } from 'mathjax-full/js/output/svg.js';
+import { mathExtensions } from '../lib/math-markdown.mjs';
+import { texToText } from '../lib/math-text.mjs';
+import PdfPrinter from 'pdfmake/src/printer.js';
+import interBoldData from '../assets/fonts/Inter-Bold.ttf?inline';
+import interBoldItalicData from '../assets/fonts/Inter-BoldItalic.ttf?inline';
+import interItalicData from '../assets/fonts/Inter-Italic.ttf?inline';
+import interRegularData from '../assets/fonts/Inter-Regular.ttf?inline';
 import mplusBoldData from '../assets/fonts/MPLUS1p-Bold.ttf?inline';
 import mplusRegularData from '../assets/fonts/MPLUS1p-Regular.ttf?inline';
+import monoRegularData from '../assets/fonts/NoteMono-Regular.ttf?inline';
 
 export const DOWNLOAD_FORMATS = new Set(['md', 'pdf', 'docx']);
 
@@ -14,295 +26,855 @@ export const contentTypes = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
 
-const imageText = (token) => {
-  const alt = String(token.text ?? token.alt ?? '').trim();
-  return `[Image${alt ? `: ${alt}` : ''}]`;
-};
+/* -------------------------------------------------------------------------- */
+/*                              Markdown to blocks                            */
+/* -------------------------------------------------------------------------- */
 
-const stripHtml = (value) => {
-  const html = String(value ?? '')
-    .replace(
-      /<ruby\b[^>]*>([\s\S]*?)<rt\b[^>]*>([\s\S]*?)<\/rt>([\s\S]*?)<\/ruby>/gi,
-      (_match, base, reading) => `${base}（${reading}）`,
-    )
-    .replace(/<img\b[^>]*alt="([^"]*)"[^>]*>/gi, '\n[Image: $1]\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|pre)>/gi, '\n')
-    .replace(/<\/(td|th)>/gi, ' | ');
+const INK = '37352F';
+const MUTED = '6B6862';
+const RULE = 'E5E2DB';
+const HEADING_INK = '1F1E1C';
+const LINK_INK = '2563A8';
+const HIGHLIGHT = 'FBEFC0';
+const CODE_FILL = 'F7F6F3';
+const TABLE_HEAD_FILL = 'F2F1EE';
 
-  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} })
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-};
+const BLOCK_TAGS = new Set([
+  'address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'dt', 'dd',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5',
+  'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table',
+  'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
+]);
 
-/**
- * Marked splits one raw <ruby> element into several inline tokens. Join a
- * ruby run back together and turn it into plain text for PDF and DOCX, where
- * ruby is not available. The displayed form is base（reading）.
- */
-const flattenRubyTokens = (tokens = []) => {
-  const output = [];
-  let ruby = null;
-  const textOf = (token) =>
-    String(token.type === 'html' ? (token.raw ?? token.text ?? '') : (token.text ?? token.raw ?? ''));
-  const pushPlain = (parts) => {
-    const plain = stripHtml(parts.map(textOf).join('')).trim();
-    if (plain) output.push({ type: 'text', text: plain, raw: plain });
+marked.use({ extensions: mathExtensions });
+
+const tagOf = (node) => (node?.type === 'tag' ? node.name : '');
+const isTag = (node, ...names) => node?.type === 'tag' && names.includes(node.name);
+const collapse = (text) => String(text ?? '').replace(/\s+/g, ' ');
+
+const rawText = (nodes = []) =>
+  nodes
+    .map((node) => {
+      if (node.type === 'text') return node.data ?? '';
+      if (node.type !== 'tag') return '';
+      if (node.name === 'br') return '\n';
+      return rawText(node.children ?? []);
+    })
+    .join('');
+
+const imageText = (alt) => `[Image${String(alt ?? '').trim() ? `: ${String(alt).trim()}` : ''}]`;
+
+const SAME_KEYS = ['bold', 'italic', 'strike', 'code', 'highlight', 'underline', 'link', 'math'];
+
+const sameStyle = (a, b) => SAME_KEYS.every((key) => Boolean(a[key]) === Boolean(b[key]));
+
+/** Inline spans: `{ text, bold, italic, strike, code, highlight, underline, link }`. */
+const inlineOf = (nodes = [], style = {}) => {
+  const spans = [];
+  const push = (text, next) => {
+    if (!text) return;
+    const last = spans[spans.length - 1];
+    if (last && sameStyle(last, next)) {
+      last.text += text;
+      return;
+    }
+    spans.push({ text, ...next });
   };
 
-  for (const token of tokens) {
-    if (ruby) {
-      ruby.push(token);
-      if (token.type === 'html' && /<\/ruby>/i.test(textOf(token))) {
-        pushPlain(ruby);
-        ruby = null;
+  const walk = (list, current) => {
+    for (const node of list) {
+      if (!node) continue;
+      if (node.type === 'text') {
+        push(collapse(node.data ?? ''), current);
+        continue;
+      }
+      if (node.type !== 'tag') continue;
+
+      const name = node.name;
+      if (name === 'br') {
+        push('\n', current);
+        continue;
+      }
+      if (name === 'img') {
+        push(imageText(node.attribs?.alt), { ...current, italic: true });
+        continue;
+      }
+      if (name === 'input') {
+        if (node.attribs?.type === 'checkbox') {
+          push(node.attribs.checked !== undefined ? '☑ ' : '☐ ', current);
+        }
+        continue;
+      }
+      if (name === 'rt' || name === 'rp') continue;
+      if (name === 'ruby') {
+        const base = rawText(
+          (node.children ?? []).filter((child) => !isTag(child, 'rt', 'rp')),
+        ).trim();
+        const reading = (node.children ?? [])
+          .filter((child) => isTag(child, 'rt'))
+          .map((child) => rawText(child.children).trim())
+          .filter(Boolean)
+          .join('、');
+        push(reading ? `${base}（${reading}）` : base, current);
+        continue;
+      }
+      if (
+        (name === 'span' || name === 'div') &&
+        (node.attribs?.class ?? '').split(/\s+/).some((value) => value === 'math' || value === 'math-block')
+      ) {
+        push(texToText(node.attribs?.['data-tex'] ?? ''), { ...current, math: true });
+        continue;
+      }
+      if (name === 'strong' || name === 'b') {
+        walk(node.children ?? [], { ...current, bold: true });
+        continue;
+      }
+      if (name === 'em' || name === 'i') {
+        walk(node.children ?? [], { ...current, italic: true });
+        continue;
+      }
+      if (name === 'del' || name === 's' || name === 'strike') {
+        walk(node.children ?? [], { ...current, strike: true });
+        continue;
+      }
+      if (name === 'u' || name === 'ins') {
+        walk(node.children ?? [], { ...current, underline: true });
+        continue;
+      }
+      if (name === 'code' || name === 'kbd' || name === 'samp' || name === 'var') {
+        walk(node.children ?? [], { ...current, code: true });
+        continue;
+      }
+      if (name === 'mark') {
+        walk(node.children ?? [], { ...current, highlight: true });
+        continue;
+      }
+      if (name === 'a') {
+        walk(node.children ?? [], { ...current, link: node.attribs?.href || undefined });
+        continue;
+      }
+      if (name === 'p' || name === 'div') {
+        push(' ', current);
+        walk(node.children ?? [], current);
+        continue;
+      }
+
+      walk(node.children ?? [], current);
+    }
+  };
+
+  walk(nodes, style);
+
+  if (spans.length > 0) {
+    spans[0].text = spans[0].text.replace(/^\s+/, '');
+    const last = spans[spans.length - 1];
+    last.text = last.text.replace(/\s+$/, '');
+  }
+
+  return spans.filter((span) => span.text.length > 0);
+};
+
+const trimSpans = (spans) => {
+  if (spans.length === 0) return spans;
+  const first = spans[0];
+  first.text = first.text.replace(/^\s+/, '');
+  const last = spans[spans.length - 1];
+  last.text = last.text.replace(/\s+$/, '');
+  return spans.filter((span) => span.text.length > 0);
+};
+
+const mergeSpans = (spans) => {
+  const merged = [];
+  for (const span of spans) {
+    if (!span.text) continue;
+    const last = merged[merged.length - 1];
+    if (last && sameStyle(last, span)) last.text += span.text;
+    else merged.push({ ...span });
+  }
+  return trimSpans(merged);
+};
+
+const listOf = (node) => {
+  const ordered = node.name === 'ol';
+  const start = Number(node.attribs?.start) || 1;
+  const items = [];
+  let index = 0;
+
+  for (const child of node.children ?? []) {
+    if (!isTag(child, 'li')) continue;
+
+    const spans = [];
+    const children = [];
+    let inline = [];
+    const flush = () => {
+      if (inline.length > 0) spans.push(...inlineOf(inline));
+      inline = [];
+    };
+
+    for (const part of child.children ?? []) {
+      if (isTag(part, 'ul', 'ol')) {
+        flush();
+        children.push(listOf(part));
+      } else if (isTag(part, 'pre')) {
+        flush();
+        spans.push({ text: rawText(part.children ?? []), code: true });
+      } else if (isTag(part, 'table')) {
+        flush();
+        const table = tableOf(part);
+        if (table) children.push(table);
+      } else {
+        // Keep neighbour nodes together, so a space after an italic word is
+        // not trimmed at the edge of its own run.
+        inline.push(part);
+      }
+    }
+    flush();
+
+    items.push({
+      marker: ordered ? `${start + index}.` : '•',
+      spans: mergeSpans(spans),
+      children,
+    });
+    index += 1;
+  }
+
+  return { type: 'list', items };
+};
+
+const tableOf = (node) => {
+  const rows = [];
+  let headerIndex = -1;
+
+  const walk = (parent, inHead = false) => {
+    for (const child of parent.children ?? []) {
+      if (isTag(child, 'thead')) {
+        walk(child, true);
+      } else if (isTag(child, 'tbody', 'tfoot')) {
+        walk(child, false);
+      } else if (isTag(child, 'tr')) {
+        const cells = (child.children ?? [])
+          .filter((cell) => isTag(cell, 'td', 'th'))
+          .map((cell) => ({
+            spans: mergeSpans(inlineOf(cell.children ?? [])),
+            align: cell.attribs?.align || '',
+            header: cell.name === 'th',
+          }));
+        if (cells.length === 0) continue;
+        if (inHead && headerIndex === -1) headerIndex = rows.length;
+        rows.push(cells);
+      }
+    }
+  };
+
+  walk(node);
+  if (rows.length === 0) return null;
+
+  const hasHeader = headerIndex !== -1 || rows[0].some((cell) => cell.header);
+  const width = Math.max(...rows.map((row) => row.length));
+  const normalized = rows.map((row) => {
+    const padded = [...row];
+    while (padded.length < width) padded.push({ spans: [], align: '' });
+    return padded;
+  });
+
+  const header = hasHeader ? normalized.shift() : [];
+  return { type: 'table', header, rows: normalized };
+};
+
+const blocksOf = (nodes = []) => {
+  const blocks = [];
+  let inline = [];
+
+  const flush = () => {
+    const spans = trimSpans(mergeSpans(inline));
+    if (spans.length > 0) blocks.push({ type: 'paragraph', spans });
+    inline = [];
+  };
+
+  for (const node of nodes) {
+    if (!node) continue;
+    if (node.type === 'text') {
+      if (collapse(node.data).trim()) inline.push(...inlineOf([node]));
+      continue;
+    }
+    if (node.type !== 'tag') continue;
+
+    if (!BLOCK_TAGS.has(node.name)) {
+      inline.push(...inlineOf([node]));
+      continue;
+    }
+
+    flush();
+
+    if (node.name === 'div' && (node.attribs?.class ?? '').split(/\s+/).includes('math-block')) {
+      const tex = node.attribs?.['data-tex'] ?? '';
+      if (tex.trim()) blocks.push({ type: 'math', tex });
+      continue;
+    }
+
+    if (/^h[1-6]$/.test(node.name)) {
+      const spans = inlineOf(node.children ?? []);
+      if (spans.length > 0) blocks.push({ type: 'heading', level: Number(node.name[1]), spans });
+      continue;
+    }
+
+    if (node.name === 'p') {
+      const spans = inlineOf(node.children ?? []);
+      if (spans.length > 0) blocks.push({ type: 'paragraph', spans });
+      continue;
+    }
+
+    if (node.name === 'ul' || node.name === 'ol') {
+      const list = listOf(node);
+      if (list.items.length > 0) blocks.push(list);
+      continue;
+    }
+
+    if (node.name === 'table') {
+      const table = tableOf(node);
+      if (table) blocks.push(table);
+      continue;
+    }
+
+    if (node.name === 'blockquote') {
+      const children = blocksOf(node.children ?? []);
+      if (children.length > 0) blocks.push({ type: 'blockquote', blocks: children });
+      continue;
+    }
+
+    if (node.name === 'pre') {
+      const text = rawText(node.children ?? []).replace(/\n$/, '');
+      if (text.trim()) blocks.push({ type: 'code', text });
+      continue;
+    }
+
+    if (node.name === 'hr') {
+      blocks.push({ type: 'rule' });
+      continue;
+    }
+
+    if (node.name === 'li') {
+      const spans = inlineOf(node.children ?? []);
+      if (spans.length > 0) blocks.push({ type: 'paragraph', spans });
+      continue;
+    }
+
+    blocks.push(...blocksOf(node.children ?? []));
+  }
+
+  flush();
+  return blocks;
+};
+
+const toBlocks = (markdown) => blocksOf(parseDocument(marked.parse(String(markdown ?? ''))).children ?? []);
+
+const firstHeading = (blocks) => {
+  const heading = blocks.find((block) => block.type === 'heading');
+  return heading ? heading.spans.map((span) => span.text).join('').trim() || 'Note' : 'Note';
+};
+
+const flattenList = (list, depth = 0, output = []) => {
+  for (const item of list.items) {
+    output.push({ marker: item.marker, spans: item.spans, depth });
+    for (const child of item.children) {
+      if (child.type === 'list') flattenList(child, depth + 1, output);
+    }
+  }
+  return output;
+};
+
+/* -------------------------------------------------------------------------- */
+/*                                     PDF                                    */
+/* -------------------------------------------------------------------------- */
+
+const decodeFont = (value) => {
+  const encoded = String(value ?? '').split(',').pop() ?? '';
+  return Buffer.from(encoded, 'base64');
+};
+
+const FONTS = {
+  Inter: {
+    normal: decodeFont(interRegularData),
+    bold: decodeFont(interBoldData),
+    italics: decodeFont(interItalicData),
+    bolditalics: decodeFont(interBoldItalicData),
+  },
+  MPlus: {
+    normal: decodeFont(mplusRegularData),
+    bold: decodeFont(mplusBoldData),
+  },
+  Mono: {
+    normal: decodeFont(monoRegularData),
+  },
+};
+
+let printer = null;
+const getPrinter = () => {
+  if (!printer) printer = new PdfPrinter(FONTS);
+  return printer;
+};
+
+const CJK = /[\u2e80-\u2eff\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const CJK_RUN = /([\u2e80-\u2eff\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]+)/;
+// Inter has no Greek, arrows, checkboxes or most maths signs. Those glyphs
+// come from M PLUS, which already ships with the app for Japanese text.
+const FALLBACK_RUN = /([\u0370-\u03ff\u2070-\u209f\u2190-\u21ff\u2200-\u22ff\u2300-\u23ff\u2460-\u24ff\u25a0-\u27bf\u2b00-\u2bff]+)/;
+const POINT_SIZE = { h1: 23, h2: 15.5, h3: 13, h4: 11.5, h5: 11, h6: 11 };
+
+const pdfRuns = (spans) => {
+  const runs = [];
+  // pdfmake trims a leading space at the start of an inline run, which glues
+  // an italic word to the word after it. Move that space into the run before.
+  const normalized = [];
+  for (const span of spans) {
+    const next = { ...span };
+    if (next.text.startsWith(' ') && normalized.length > 0) {
+      normalized[normalized.length - 1].text += ' ';
+      next.text = next.text.replace(/^ +/, '');
+    }
+    if (next.text) normalized.push(next);
+  }
+
+  const pushRun = (span, piece, fallback, cjk) => {
+    const run = {
+      // M PLUS has no ⇌; ⇄ is the closest glyph it does have.
+      text: piece.replace(/⇌/g, '⇄'),
+      font: span.code ? 'Mono' : span.math || fallback || cjk ? 'MPlus' : 'Inter',
+      bold: Boolean(span.bold) && !span.code,
+      italics: Boolean(span.italic) && !span.code && !cjk && !fallback,
+      color: span.link ? LINK_INK : undefined,
+      background: span.highlight ? HIGHLIGHT : undefined,
+      link: span.link || undefined,
+      decoration: span.strike
+        ? 'lineThrough'
+        : span.underline || span.link
+          ? 'underline'
+          : undefined,
+    };
+    for (const key of Object.keys(run)) {
+      if (run[key] === undefined) delete run[key];
+    }
+    if (!run.bold) delete run.bold;
+    runs.push(run);
+  };
+
+  for (const span of normalized) {
+    for (const piece of span.text.split(CJK_RUN)) {
+      if (!piece) continue;
+      const cjk = CJK.test(piece);
+      if (cjk) {
+        pushRun(span, piece, false, true);
+        continue;
+      }
+      piece.split(FALLBACK_RUN).forEach((chunk, index) => {
+        if (chunk) pushRun(span, chunk, index % 2 === 1, false);
+      });
+    }
+  }
+
+  return runs;
+};
+
+const pdfCell = (cell, header, fontSize) => {
+  const runs = pdfRuns(cell.spans);
+  if (header) for (const run of runs) if (run.font !== 'Mono') run.bold = true;
+  return {
+    text: runs.length > 0 ? runs : '',
+    fontSize,
+    lineHeight: 1.35,
+    color: '#' + INK,
+    margin: [6, 4, 6, 4],
+    ...(cell.align === 'center' || cell.align === 'right' ? { alignment: cell.align } : {}),
+  };
+};
+
+const pdfTable = (table) => {
+  const rows = [];
+  if (table.header.length > 0) {
+    rows.push(table.header.map((cell) => ({ ...pdfCell(cell, true, 9), fillColor: '#' + TABLE_HEAD_FILL })));
+  }
+  for (const row of table.rows) rows.push(row.map((cell) => pdfCell(cell, false, 9)));
+
+  return {
+    table: {
+      headerRows: table.header.length > 0 ? 1 : 0,
+      widths: rows[0].map(() => '*'),
+      body: rows,
+      dontBreakRows: true,
+    },
+    layout: {
+      hLineWidth: () => 0.6,
+      vLineWidth: () => 0.6,
+      hLineColor: () => '#' + RULE,
+      vLineColor: () => '#' + RULE,
+      paddingLeft: () => 0,
+      paddingRight: () => 0,
+      paddingTop: () => 0,
+      paddingBottom: () => 0,
+    },
+    margin: [0, 2, 0, 9],
+  };
+};
+
+let mathEngine = null;
+const getMathJax = () => {
+  if (!mathEngine) {
+    const adaptor = liteAdaptor();
+    RegisterHTMLHandler(adaptor);
+    const tex = new TeX({ packages: AllPackages });
+    const svg = new SVG({ fontCache: 'none' });
+    mathEngine = { adaptor, doc: mathjax.document('', { InputJax: tex, OutputJax: svg }) };
+  }
+  return mathEngine;
+};
+
+const mathToSvg = async (tex) => {
+  const { doc, adaptor } = getMathJax();
+  const node = doc.convert(tex, { display: true });
+  const wrapper = adaptor.outerHTML(node);
+  // pdfmake needs the <svg> root; MathJax puts it inside <mjx-container>.
+  const markup = /<svg[\s\S]*<\/svg>/.exec(wrapper)?.[0];
+  if (!markup) throw new Error('MathJax returned no SVG');
+  const widthEx = Number((/width="([\d.]+)ex"/.exec(markup) ?? [])[1] ?? 0);
+  // MathJax reports width in ex. At 10.5 pt one ex is about 5.5 pt, so this
+  // keeps display maths close to the size of the body text.
+  return { svg: markup, width: widthEx > 0 ? Math.min(483, widthEx * 5.5) : 360 };
+};
+
+// All display maths is drawn before layout starts, because pdfmake builds
+// pages synchronously once it has the content tree.
+const prepareMath = async (blocks) => {
+  const drawings = new Map();
+  const collect = (list) => {
+    for (const block of list) {
+      if (block.type === 'math') drawings.set(block.tex, null);
+      if (block.type === 'blockquote') collect(block.blocks);
+    }
+  };
+  collect(blocks);
+
+  await Promise.all(
+    [...drawings.keys()].map(async (tex) => {
+      try {
+        drawings.set(tex, await mathToSvg(tex));
+      } catch (error) {
+        console.warn('Math could not be drawn for the PDF:', error);
+        drawings.set(tex, false);
+      }
+    }),
+  );
+  return drawings;
+};
+
+const pdfBlocks = (blocks, mathDrawings = new Map()) => {
+  const content = [];
+
+  for (const block of blocks) {
+    if (block.type === 'math') {
+      const drawing = mathDrawings.get(block.tex);
+      if (drawing) {
+        content.push({ svg: drawing.svg, width: drawing.width, alignment: 'center', margin: [0, 2, 0, 10] });
+      } else {
+        content.push({
+          text: texToText(block.tex),
+          fontSize: 11,
+          lineHeight: 1.4,
+          color: '#' + INK,
+          margin: [0, 2, 0, 10],
+        });
+      }
+      continue;
+    }
+    if (block.type === 'heading') {
+      content.push({
+        text: pdfRuns(block.spans),
+        fontSize: POINT_SIZE[`h${block.level}`] ?? 11,
+        bold: true,
+        color: '#' + HEADING_INK,
+        lineHeight: 1.22,
+        margin: [0, block.level === 1 ? 0 : 12, 0, block.level === 1 ? 10 : 5],
+      });
+      continue;
+    }
+
+    if (block.type === 'paragraph') {
+      content.push({
+        text: pdfRuns(block.spans),
+        fontSize: 10.5,
+        lineHeight: 1.5,
+        color: '#' + INK,
+        margin: [0, 0, 0, 6],
+      });
+      continue;
+    }
+
+    if (block.type === 'list') {
+      for (const item of flattenList(block)) {
+        content.push({
+          text: [{ text: `${item.marker}  `, color: '#8A8880' }, ...pdfRuns(item.spans)],
+          fontSize: 10.5,
+          lineHeight: 1.45,
+          color: '#' + INK,
+          margin: [item.depth * 16, 0, 0, 3],
+        });
+      }
+      content.push({ text: '', margin: [0, 0, 0, 4] });
+      continue;
+    }
+
+    if (block.type === 'table') {
+      content.push(pdfTable(block));
+      continue;
+    }
+
+    if (block.type === 'blockquote') {
+      for (const inner of pdfBlocks(block.blocks, mathDrawings)) {
+        content.push({ ...inner, color: '#' + MUTED, margin: [12, 0, 0, 6] });
       }
       continue;
     }
 
-    if (token.type === 'html') {
-      const raw = textOf(token);
-      if (/<ruby\b[^>]*>/i.test(raw)) {
-        if (/<\/ruby>/i.test(raw)) pushPlain([token]);
-        else ruby = [token];
-        continue;
-      }
+    if (block.type === 'code') {
+      content.push({
+        text: block.text,
+        font: 'Mono',
+        fontSize: 8.5,
+        lineHeight: 1.4,
+        color: '#' + MUTED,
+        background: '#' + CODE_FILL,
+        preserveLeadingSpaces: true,
+        margin: [0, 2, 0, 9],
+      });
+      continue;
     }
 
-    output.push(token);
+    if (block.type === 'rule') {
+      content.push({
+        canvas: [{ type: 'line', x1: 0, y1: 0, x2: 483, y2: 0, lineWidth: 0.7, lineColor: '#' + RULE }],
+        margin: [0, 4, 0, 12],
+      });
+    }
   }
 
-  if (ruby) pushPlain(ruby);
-  return output;
+  return content.length > 0 ? content : [{ text: '' }];
 };
 
-/** Plain text from marked's inline tokens, without Markdown punctuation. */
-const inlineText = (tokens = []) =>
-  flattenRubyTokens(tokens)
-    .map((token) => {
-      if (token.type === 'image') return imageText(token);
-      if (token.type === 'br') return '\n';
-      if (token.type === 'html') return stripHtml(token.raw ?? token.text ?? '');
-      if (Array.isArray(token.tokens) && token.tokens.length > 0) return inlineText(token.tokens);
-      return String(token.text ?? token.raw ?? '');
-    })
-    .join('');
+const createPdf = async (markdown) => {
+  const blocks = toBlocks(markdown);
+  const title = firstHeading(blocks);
+  const mathDrawings = await prepareMath(blocks);
 
-const textRuns = (tokens = [], style = {}) =>
-  flattenRubyTokens(tokens).flatMap((token) => {
-    if (token.type === 'strong') return textRuns(token.tokens, { ...style, bold: true });
-    if (token.type === 'em') return textRuns(token.tokens, { ...style, italics: true });
-    if (token.type === 'del') return textRuns(token.tokens, { ...style, strike: true });
-    if (token.type === 'link') return textRuns(token.tokens, style);
-    if (token.type === 'br') return [new TextRun({ break: 1 })];
-    if (token.type === 'image') return [new TextRun({ text: imageText(token), italics: true, ...style })];
-    if (token.type === 'codespan') {
-      return [new TextRun({ text: String(token.text ?? ''), font: 'Courier New', ...style })];
-    }
-    if (token.type === 'html') return [new TextRun({ text: stripHtml(token.raw ?? token.text ?? ''), ...style })];
-    if (Array.isArray(token.tokens) && token.tokens.length > 0) return textRuns(token.tokens, style);
-    return [new TextRun({ text: String(token.text ?? token.raw ?? ''), ...style })];
+  const document = getPrinter().createPdfKitDocument({
+    pageSize: 'A4',
+    pageMargins: [56, 56, 56, 56],
+    info: { title, author: 'Notes', creator: 'Notes' },
+    defaultStyle: { font: 'Inter', fontSize: 10.5, lineHeight: 1.5, color: '#' + INK },
+    footer: (currentPage, pageCount) => ({
+      columns: [
+        { text: title, color: '#9A9791', fontSize: 8, width: '*' },
+        { text: `${currentPage} / ${pageCount}`, color: '#9A9791', fontSize: 8, alignment: 'right' },
+      ],
+      margin: [56, 14, 56, 0],
+    }),
+    content: pdfBlocks(blocks, mathDrawings),
   });
 
-const firstHeading = (tokens) => {
-  const heading = tokens.find((token) => token.type === 'heading');
-  return heading ? inlineText(heading.tokens ?? [{ text: heading.text }]).trim() : 'Note';
+  const chunks = [];
+  document.on('data', (chunk) => chunks.push(chunk));
+  await new Promise((resolve, reject) => {
+    document.on('end', resolve);
+    document.on('error', reject);
+    document.end();
+  });
+  return Buffer.concat(chunks);
 };
-
-const markdownToTokens = (markdown) => marked.lexer(String(markdown ?? ''), { gfm: true });
-
-const htmlTextBlocks = (html) =>
-  stripHtml(html)
-    .split(/\n+/)
-    .map((text) => text.trim())
-    .filter(Boolean)
-    .map((text) => ({ type: 'text', text }));
-
-const tableFromHtml = (html) => {
-  const rows = [...String(html).matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
-    .map((row) =>
-      [...row[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((cell) =>
-        stripHtml(cell[2]).replace(/\s+/g, ' ').trim(),
-      ),
-    )
-    .filter((row) => row.length > 0);
-
-  if (rows.length === 0) return null;
-  const hasHeader = /<th\b/i.test(html);
-  const header = hasHeader ? rows.shift() : [];
-  return { type: 'table', header, rows };
-};
-
-/** Split a raw HTML block into text and real tables for both exporters. */
-const htmlBlocks = (html) => {
-  const blocks = [];
-  const source = String(html ?? '');
-  const tablePattern = /<table\b[^>]*>[\s\S]*?<\/table>/gi;
-  let offset = 0;
-  let match;
-
-  while ((match = tablePattern.exec(source)) !== null) {
-    blocks.push(...htmlTextBlocks(source.slice(offset, match.index)));
-    const table = tableFromHtml(match[0]);
-    if (table) blocks.push(table);
-    offset = match.index + match[0].length;
-  }
-  blocks.push(...htmlTextBlocks(source.slice(offset)));
-  return blocks;
-};
-
-const tableModel = (token) => ({
-  type: 'table',
-  header: token.header.map((cell) => inlineText(cell.tokens)),
-  rows: token.rows.map((row) => row.map((cell) => inlineText(cell.tokens))),
-});
 
 /* -------------------------------------------------------------------------- */
 /*                                    DOCX                                    */
 /* -------------------------------------------------------------------------- */
 
-const docxCell = (text, header = false) =>
+// Aptos ships with Microsoft 365 and Word. Word substitutes a similar sans on
+// machines that do not have it, so the file still opens without a missing font.
+const DOCX_FONT = 'Aptos';
+
+const docxRuns = (spans, base = {}) => {
+  const runs = [];
+  for (const span of spans) {
+    for (const piece of span.text.split(/(\n)/)) {
+      if (!piece) continue;
+      if (piece === '\n') {
+        runs.push(new TextRun({ break: 1 }));
+        continue;
+      }
+      runs.push(
+        new TextRun({
+          text: piece,
+          font: span.code ? 'Courier New' : DOCX_FONT,
+          size: span.code ? 18 : base.size ?? 22,
+          bold: Boolean(span.bold || base.bold),
+          italics: Boolean(span.italic || base.italic),
+          strike: Boolean(span.strike || base.strike),
+          underline: span.underline || span.link ? { type: UnderlineType.SINGLE } : undefined,
+          color: span.link ? LINK_INK : base.color,
+          shading: span.highlight ? { fill: HIGHLIGHT } : undefined,
+        }),
+      );
+    }
+  }
+  return runs.length > 0 ? runs : [new TextRun({ text: '', font: DOCX_FONT })];
+};
+
+const docxHeading = (block) => {
+  const levels = [
+    HeadingLevel.TITLE,
+    HeadingLevel.HEADING_1,
+    HeadingLevel.HEADING_2,
+    HeadingLevel.HEADING_3,
+    HeadingLevel.HEADING_4,
+    HeadingLevel.HEADING_5,
+  ];
+  return new Paragraph({
+    heading: levels[Math.min(block.level - 1, levels.length - 1)],
+    children: docxRuns(block.spans, { size: Math.round((POINT_SIZE[`h${block.level}`] ?? 11) * 2), bold: true, color: HEADING_INK }),
+    spacing: { before: block.level === 1 ? 0 : 280, after: block.level === 1 ? 200 : 120, line: 260 },
+    keepNext: true,
+  });
+};
+
+const docxCell = (cell, header) =>
   new TableCell({
-    ...(header ? { shading: { fill: 'F2F1EE' } } : {}),
+    shading: header ? { fill: TABLE_HEAD_FILL } : undefined,
+    margins: { top: 70, bottom: 70, left: 110, right: 110 },
     children: [
       new Paragraph({
-        children: [new TextRun({ text, bold: header })],
-        spacing: { after: 0 },
+        children: docxRuns(cell.spans, { size: 20, bold: header }),
+        spacing: { after: 0, line: 260 },
+        alignment: cell.align === 'right' ? 'right' : cell.align === 'center' ? 'center' : 'left',
       }),
     ],
   });
 
 const docxTable = (table) => {
-  const tableRows = [];
+  const rows = [];
   if (table.header.length > 0) {
-    tableRows.push(
-      new TableRow({
-        tableHeader: true,
-        children: table.header.map((cell) => docxCell(cell, true)),
-      }),
-    );
+    rows.push(new TableRow({ tableHeader: true, children: table.header.map((cell) => docxCell(cell, true)) }));
   }
   for (const row of table.rows) {
-    tableRows.push(new TableRow({ children: row.map((cell) => docxCell(cell)) }));
+    rows.push(new TableRow({ children: row.map((cell) => docxCell(cell, false)) }));
   }
 
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
-    rows: tableRows,
+    borders: {
+      top: { style: BorderStyle.SINGLE, size: 4, color: RULE },
+      bottom: { style: BorderStyle.SINGLE, size: 4, color: RULE },
+      left: { style: BorderStyle.SINGLE, size: 4, color: RULE },
+      right: { style: BorderStyle.SINGLE, size: 4, color: RULE },
+      insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: RULE },
+      insideVertical: { style: BorderStyle.SINGLE, size: 4, color: RULE },
+    },
+    rows,
   });
 };
 
-const docxChildren = (tokens) => {
+const docxBlocks = (blocks) => {
   const children = [];
 
-  for (const token of tokens) {
-    if (token.type === 'space') continue;
+  for (const block of blocks) {
+    if (block.type === 'heading') {
+      children.push(docxHeading(block));
+      continue;
+    }
 
-    if (token.type === 'heading') {
-      const levels = [
-        HeadingLevel.TITLE,
-        HeadingLevel.HEADING_1,
-        HeadingLevel.HEADING_2,
-        HeadingLevel.HEADING_3,
-        HeadingLevel.HEADING_4,
-        HeadingLevel.HEADING_5,
-      ];
+    if (block.type === 'paragraph') {
       children.push(
         new Paragraph({
-          heading: levels[Math.min(Math.max(token.depth - 1, 0), levels.length - 1)],
-          children: textRuns(token.tokens ?? [{ text: token.text }]),
-          spacing: { before: token.depth === 1 ? 0 : 240, after: 150 },
+          children: docxRuns(block.spans),
+          spacing: { after: 140, line: 300 },
         }),
       );
       continue;
     }
 
-    if (token.type === 'paragraph') {
+    if (block.type === 'math') {
       children.push(
         new Paragraph({
-          children: textRuns(token.tokens ?? [{ text: token.text }]),
-          spacing: { after: 160, line: 300 },
+          children: [new TextRun({ text: texToText(block.tex), font: DOCX_FONT, size: 24 })],
+          alignment: 'center',
+          spacing: { before: 120, after: 220, line: 300 },
         }),
       );
       continue;
     }
 
-    if (token.type === 'list') {
-      token.items.forEach((item, index) => {
-        const prefix = item.task ? (item.checked ? '☑ ' : '☐ ') : token.ordered ? `${Number(token.start || 1) + index}. ` : '• ';
+    if (block.type === 'list') {
+      for (const item of flattenList(block)) {
         children.push(
           new Paragraph({
-            children: [new TextRun({ text: prefix }), ...textRuns(item.tokens)],
-            indent: { left: 420 },
-            spacing: { after: 70, line: 280 },
+            children: [new TextRun({ text: `${item.marker}  `, font: DOCX_FONT, color: '8A8880' }), ...docxRuns(item.spans)],
+            indent: { left: 360 + item.depth * 360, hanging: 240 },
+            spacing: { after: 70, line: 290 },
           }),
         );
-      });
+      }
+      children.push(new Paragraph({ text: '', spacing: { after: 60 } }));
       continue;
     }
 
-    if (token.type === 'code') {
-      const lines = String(token.text ?? '').split('\n');
-      lines.forEach((line) => {
+    if (block.type === 'table') {
+      children.push(docxTable(block), new Paragraph({ text: '', spacing: { after: 100 } }));
+      continue;
+    }
+
+    if (block.type === 'blockquote') {
+      const lines = [];
+      for (const child of block.blocks) {
+        if (child.type === 'paragraph' || child.type === 'heading') {
+          lines.push(child.spans);
+        } else if (child.type === 'math') {
+          lines.push([{ text: texToText(child.tex), math: true }]);
+        } else if (child.type === 'list') {
+          for (const item of flattenList(child)) {
+            lines.push([{ text: `${item.marker}  ` }, ...item.spans]);
+          }
+        }
+      }
+      for (const spans of lines) {
         children.push(
           new Paragraph({
-            shading: { fill: 'F7F6F3' },
-            indent: { left: 260 },
-            spacing: { after: 20, line: 240 },
-            children: [
-              new TextRun({
-                text: line || ' ',
-                font: 'Courier New',
-                size: 18,
-              }),
-            ],
+            children: docxRuns(spans, { color: MUTED }),
+            border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'D9D6CF', space: 10 } },
+            indent: { left: 400 },
+            spacing: { after: 120, line: 290 },
           }),
         );
-      });
+      }
       continue;
     }
 
-    if (token.type === 'table') {
-      children.push(docxTable(tableModel(token)), new Paragraph({ text: '', spacing: { after: 120 } }));
+    if (block.type === 'code') {
+      for (const line of block.text.split('\n')) {
+        children.push(
+          new Paragraph({
+            shading: { fill: CODE_FILL },
+            indent: { left: 180 },
+            spacing: { after: 0, line: 240 },
+            children: [new TextRun({ text: line || ' ', font: 'Courier New', size: 18, color: MUTED })],
+          }),
+        );
+      }
+      children.push(new Paragraph({ text: '', spacing: { after: 100 } }));
       continue;
     }
 
-    if (token.type === 'blockquote') {
-      const quote = token.tokens
-        ? docxChildren(token.tokens).filter((child) => child instanceof Paragraph)
-        : [new Paragraph({ children: textRuns([{ text: token.text }]) })];
-      children.push(...quote);
-      continue;
-    }
-
-    if (token.type === 'hr') {
+    if (block.type === 'rule') {
       children.push(
         new Paragraph({
           text: '',
-          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D9D9D9', space: 1 } },
-          spacing: { after: 180 },
+          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: RULE, space: 1 } },
+          spacing: { after: 200 },
         }),
       );
-      continue;
-    }
-
-    if (token.type === 'html') {
-      for (const block of htmlBlocks(token.text)) {
-        if (block.type === 'table') {
-          children.push(docxTable(block), new Paragraph({ text: '', spacing: { after: 120 } }));
-          continue;
-        }
-        for (const line of block.text.split('\n')) {
-          if (!line.trim()) continue;
-          children.push(
-            new Paragraph({
-              children: [new TextRun({ text: line.trim(), size: 22 })],
-              spacing: { after: 160, line: 300 },
-            }),
-          );
-        }
-      }
     }
   }
 
@@ -310,196 +882,31 @@ const docxChildren = (tokens) => {
 };
 
 const createDocx = async (markdown) => {
-  const tokens = markdownToTokens(markdown);
+  const blocks = toBlocks(markdown);
   const document = new Document({
     creator: 'notes',
-    title: firstHeading(tokens),
-    sections: [{ properties: {}, children: docxChildren(tokens) }],
+    title: firstHeading(blocks),
+    styles: {
+      default: {
+        document: {
+          run: { font: DOCX_FONT, size: 22, color: INK },
+          paragraph: { spacing: { after: 140, line: 300 } },
+        },
+      },
+    },
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { width: 11906, height: 16838 },
+            margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 },
+          },
+        },
+        children: docxBlocks(blocks),
+      },
+    ],
   });
   return Packer.toBuffer(document);
-};
-
-/* -------------------------------------------------------------------------- */
-/*                                     PDF                                    */
-/* -------------------------------------------------------------------------- */
-
-const decodeInlineFont = (value) => {
-  const encoded = String(value ?? '').split(',').pop() ?? '';
-  return Uint8Array.from(Buffer.from(encoded, 'base64'));
-};
-
-const pdfText = (value) =>
-  String(value ?? '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/[\u{1f000}-\u{1faff}]/gu, '');
-
-const wrapPdfLines = (text, font, size, width) => {
-  const lines = [];
-  for (const paragraph of pdfText(text).split('\n')) {
-    if (!paragraph.trim()) {
-      lines.push('');
-      continue;
-    }
-
-    let line = '';
-    for (const word of paragraph.split(/\s+/)) {
-      const next = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) <= width) {
-        line = next;
-        continue;
-      }
-
-      if (line) lines.push(line);
-      if (font.widthOfTextAtSize(word, size) <= width) {
-        line = word;
-        continue;
-      }
-
-      let part = '';
-      for (const character of word) {
-        if (font.widthOfTextAtSize(part + character, size) > width) {
-          lines.push(part);
-          part = character;
-        } else {
-          part += character;
-        }
-      }
-      line = part;
-    }
-    lines.push(line);
-  }
-  return lines;
-};
-
-const createPdf = async (markdown) => {
-  const tokens = markdownToTokens(markdown);
-  const document = await PDFDocument.create();
-  document.registerFontkit(fontkit);
-  // Embed the full font. pdf-lib's subsetter drops glyphs for this font, which
-  // leaves blank letters in the PDF, so every character must come from the
-  // complete font file.
-  const regular = await document.embedFont(decodeInlineFont(mplusRegularData));
-  const bold = await document.embedFont(decodeInlineFont(mplusBoldData));
-  const mono = regular;
-  const width = 595.28;
-  const height = 841.89;
-  const margin = 56;
-  const ink = rgb(0.216, 0.208, 0.184);
-  const muted = rgb(0.357, 0.353, 0.337);
-  let page = document.addPage([width, height]);
-  let y = height - margin;
-
-  document.setTitle(firstHeading(tokens));
-  document.setAuthor('notes');
-
-  const newPage = () => {
-    page = document.addPage([width, height]);
-    y = height - margin;
-  };
-
-  const ensure = (amount) => {
-    if (y - amount < margin) newPage();
-  };
-
-  const write = (text, options = {}) => {
-    const size = options.size ?? 11;
-    const font = options.font ?? regular;
-    const lineHeight = options.lineHeight ?? size * 1.5;
-    const indent = options.indent ?? 0;
-    const color = options.color ?? ink;
-    const lines = wrapPdfLines(text, font, size, width - margin * 2 - indent);
-
-    y -= options.spaceBefore ?? 0;
-    for (const line of lines) {
-      ensure(lineHeight);
-      if (line) page.drawText(line, { x: margin + indent, y: y - size * 0.86, size, font, color });
-      y -= lineHeight;
-    }
-    y -= options.spaceAfter ?? 0;
-  };
-
-  const rule = () => {
-    ensure(12);
-    page.drawLine({
-      start: { x: margin, y: y - 5 },
-      end: { x: width - margin, y: y - 5 },
-      thickness: 0.7,
-      color: rgb(0.88, 0.88, 0.87),
-    });
-    y -= 12;
-  };
-
-  const writeTable = (table) => {
-    if (table.header.length > 0) {
-      write(table.header.join(' | '), { font: bold, size: 9, lineHeight: 13, spaceAfter: 2 });
-    }
-    for (const row of table.rows) {
-      write(row.join(' | '), { size: 9, lineHeight: 13, spaceAfter: 2 });
-    }
-    y -= 4;
-  };
-
-  for (const token of tokens) {
-    if (token.type === 'space') continue;
-
-    if (token.type === 'heading') {
-      const size = token.depth === 1 ? 24 : token.depth === 2 ? 16 : 13;
-      write(inlineText(token.tokens ?? [{ text: token.text }]), {
-        size,
-        font: bold,
-        lineHeight: size * 1.3,
-        spaceBefore: token.depth === 1 ? 0 : 14,
-        spaceAfter: 8,
-      });
-      continue;
-    }
-
-    if (token.type === 'paragraph') {
-      write(inlineText(token.tokens ?? [{ text: token.text }]), { spaceAfter: 7 });
-      continue;
-    }
-
-    if (token.type === 'list') {
-      token.items.forEach((item, index) => {
-        const prefix = item.task ? (item.checked ? '[x] ' : '[ ] ') : token.ordered ? `${Number(token.start || 1) + index}. ` : '- ';
-        write(`${prefix}${inlineText(item.tokens)}`, { indent: 14, lineHeight: 16, spaceAfter: 2 });
-      });
-      continue;
-    }
-
-    if (token.type === 'code') {
-      for (const line of String(token.text ?? '').split('\n')) {
-        write(line || ' ', { font: mono, size: 8.5, lineHeight: 12, indent: 12, color: muted });
-      }
-      y -= 4;
-      continue;
-    }
-
-    if (token.type === 'table') {
-      writeTable(tableModel(token));
-      continue;
-    }
-
-    if (token.type === 'blockquote') {
-      write(inlineText(token.tokens ?? [{ text: token.text }]), { indent: 16, color: muted, spaceAfter: 7 });
-      continue;
-    }
-
-    if (token.type === 'hr') {
-      rule();
-      continue;
-    }
-
-    if (token.type === 'html') {
-      for (const block of htmlBlocks(token.text)) {
-        if (block.type === 'table') writeTable(block);
-        else write(block.text, { spaceAfter: 7 });
-      }
-    }
-  }
-
-  return document.save();
 };
 
 /* -------------------------------------------------------------------------- */
