@@ -1,5 +1,5 @@
 ---
-import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Highlighter, Italic, Sigma } from '@lucide/astro';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Code, Columns2PlusRight, Highlighter, Italic, Rows2PlusBottom, Sigma } from '@lucide/astro';
 import Icon from './Icon.astro';
 import IconPicker from './IconPicker.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
@@ -118,6 +118,13 @@ const title = page ? `New note · ${page.name}` : `New note · ${subject.name}`;
         </button>
       </div>
       <div class="bubble-group bubble-colors" data-bubble-group="table" hidden>
+        <button type="button" data-table="row" title="Add row below" aria-label="Add row below">
+          <Rows2PlusBottom size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-table="column" title="Add column right" aria-label="Add column right">
+          <Columns2PlusRight size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <span class="bubble-divider" aria-hidden="true"></span>
         <button type="button" class="cell-color cell-color--default" data-cell-color="default" title="No fill" aria-label="No cell fill" />
         <button type="button" class="cell-color cell-color--gray" data-cell-color="gray" title="Grey" aria-label="Grey cell" />
         <button type="button" class="cell-color cell-color--brown" data-cell-color="brown" title="Brown" aria-label="Brown cell" />

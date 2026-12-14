@@ -2714,6 +2714,91 @@ export function initNoteEditor(article: HTMLElement) {
       updateBubble();
     };
 
+    // A cell can cover more than one column, so the width of a row and the
+    // position of a column are counted in visual columns, not in cells.
+    const cellWidth = (cell: HTMLTableCellElement) => Math.max(1, cell.colSpan || 1);
+    const rowWidth = (row: HTMLTableRowElement) =>
+      Array.from(row.cells).reduce((total, cell) => total + cellWidth(cell), 0);
+
+    // The table bubble adds a row below the current one (a header row adds to
+    // the top of the body) and a column to the right of the current cell.
+    const addTableRow = () => {
+      const cell = selectedCell ?? cellAtCaret();
+      const row = cell?.closest('tr') ?? null;
+      const table = cell?.closest('table') ?? null;
+      if (!cell || !row || !table || !isEditing()) return;
+
+      const nextRow = document.createElement('tr');
+      for (let index = 0; index < Math.max(1, rowWidth(row)); index += 1) {
+        const nextCell = document.createElement('td');
+        nextCell.appendChild(document.createElement('br'));
+        nextRow.appendChild(nextCell);
+      }
+
+      if (row.parentElement?.tagName === 'THEAD') {
+        const body = table.tBodies[0] ?? table.createTBody();
+        body.prepend(nextRow);
+      } else {
+        row.after(nextRow);
+      }
+
+      const column = (cell as HTMLTableCellElement).cellIndex;
+      selectedCell = nextRow.cells[Math.min(column, nextRow.cells.length - 1)] ?? null;
+      if (selectedCell) placeCaret(selectedCell);
+      bodyEl.focus();
+      schedule();
+      updateBubble();
+    };
+
+    const addTableColumn = () => {
+      const cell = selectedCell ?? cellAtCaret();
+      const table = cell?.closest('table') ?? null;
+      const currentRow = cell?.closest('tr') ?? null;
+      if (!cell || !table || !currentRow || !isEditing()) return;
+
+      // The new column goes after the current cell, measured in visual columns,
+      // so a merged cell cannot push it to the wrong side of the table.
+      let before = 0;
+      for (const item of Array.from(currentRow.cells)) {
+        if (item === cell) break;
+        before += cellWidth(item);
+      }
+      const target = before + cellWidth(cell as HTMLTableCellElement);
+
+      let caretCell: HTMLElement | null = null;
+      for (const row of Array.from(table.rows)) {
+        const nextCell = document.createElement(
+          row.parentElement?.tagName === 'THEAD' ? 'th' : 'td',
+        ) as HTMLTableCellElement;
+        nextCell.appendChild(document.createElement('br'));
+
+        let offset = 0;
+        let placed = false;
+        for (const item of Array.from(row.cells)) {
+          if (offset >= target) {
+            item.before(nextCell);
+            placed = true;
+            break;
+          }
+          if (offset + cellWidth(item) > target) {
+            // The slot is under a merged cell; keep the new cell after it.
+            item.after(nextCell);
+            placed = true;
+            break;
+          }
+          offset += cellWidth(item);
+        }
+        if (!placed) row.appendChild(nextCell);
+        if (row === currentRow) caretCell = nextCell;
+      }
+
+      selectedCell = caretCell;
+      if (selectedCell) placeCaret(selectedCell);
+      bodyEl.focus();
+      schedule();
+      updateBubble();
+    };
+
     const wrapHighlight = () => {
       if (!isEditing()) return;
       const selection = window.getSelection();
@@ -3293,6 +3378,14 @@ export function initNoteEditor(article: HTMLElement) {
     bubble?.querySelectorAll<HTMLButtonElement>('[data-cell-color]').forEach((button) => {
       button.addEventListener('click', () => {
         if (button.dataset.cellColor) applyCellColor(button.dataset.cellColor);
+      });
+    });
+
+    bubble?.querySelectorAll<HTMLButtonElement>('[data-table]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (!isEditing()) return;
+        if (button.dataset.table === 'row') addTableRow();
+        else if (button.dataset.table === 'column') addTableColumn();
       });
     });
 

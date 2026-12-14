@@ -1472,14 +1472,18 @@ html.is-dragging-note [data-drop-section] {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-2);
-  background: transparent;
   border: 0;
   border-radius: 4px;
   cursor: pointer;
 }
 
-.bubble-bar button:hover,
-.bubble-bar button.is-active {
+/* A colour swatch shows its own fill, so the plain button fill must skip it. */
+.bubble-bar button:not(.cell-color) {
+  background: transparent;
+}
+
+.bubble-bar button:not(.cell-color):hover,
+.bubble-bar button:not(.cell-color).is-active {
   color: var(--text);
   background: var(--active);
 }
@@ -1506,6 +1510,13 @@ html.is-dragging-note [data-drop-section] {
 .bubble-colors {
   gap: 4px;
   padding: 0 2px;
+}
+
+.bubble-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 1px;
+  background: var(--line);
 }
 
 .bubble-bar .cell-color {
