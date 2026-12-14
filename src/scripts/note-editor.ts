@@ -131,6 +131,10 @@ export function initNoteEditor(article: HTMLElement) {
       { capture: true },
     );
 
+    // The hint for the empty line kept below a box. It is editing chrome, so
+    // it never goes into the saved note.
+    const ROOM_HINT = "Type '/' for blocks";
+
     const turndown = new TurndownService({
       headingStyle: 'atx',
       hr: '---',
@@ -292,6 +296,14 @@ export function initNoteEditor(article: HTMLElement) {
       filter: (node) =>
         node.nodeName === 'LI' &&
         Boolean(node.querySelector('input[type="checkbox"]')) &&
+        !(node.textContent ?? '').trim(),
+      replacement: () => '',
+    });
+    // The empty line kept below a box is editing chrome, not note content.
+    turndown.addRule('emptyRoom', {
+      filter: (node) =>
+        node.nodeName === 'P' &&
+        (node as HTMLElement).dataset.placeholder === ROOM_HINT &&
         !(node.textContent ?? '').trim(),
       replacement: () => '',
     });
@@ -745,6 +757,14 @@ export function initNoteEditor(article: HTMLElement) {
       return paragraph;
     };
 
+    // The line below a box needs its own hint: syncPlaceholders only marks
+    // top-level paragraphs, so a nested line would stay blank without this.
+    const roomParagraph = () => {
+      const paragraph = emptyParagraph();
+      paragraph.dataset.placeholder = ROOM_HINT;
+      return paragraph;
+    };
+
     // A browser can leave the first typed line as a bare text node. Wrap it in
     // a paragraph so every block has an element that can be moved by its handle.
     // Moving the node breaks the live selection, so put the caret back where it
@@ -804,8 +824,16 @@ export function initNoteEditor(article: HTMLElement) {
       bodyEl.replaceChildren(emptyParagraph());
     };
 
-    // The seed paragraph is editing chrome, not note content.
+    // The seed paragraph and the empty lines below boxes are editing chrome,
+    // not note content.
     const clearEmptySeed = () => {
+      bodyEl.querySelectorAll<HTMLElement>('p[data-placeholder]').forEach((paragraph) => {
+        if (paragraph.dataset.placeholder !== ROOM_HINT) return;
+        if ((paragraph.textContent ?? '').trim() || paragraph.childNodes.length > 1) return;
+        if (paragraph.firstElementChild && paragraph.firstElementChild.tagName !== 'BR') return;
+        paragraph.remove();
+      });
+
       const only = bodyEl.childElementCount === 1 ? bodyEl.firstElementChild : null;
       if (!only || only.tagName !== 'P' || (only.textContent ?? '').trim()) return;
       if (only.childNodes.length > 1) return;
@@ -817,17 +845,20 @@ export function initNoteEditor(article: HTMLElement) {
     syncPlaceholders();
     sealRuby();
 
-    // A syllabus point is a boxed block. Keep one empty paragraph below it so
-    // the caret has somewhere to go without adding another line inside the box.
-    const ensureRoomAfterSyllabus = () => {
+    // A boxed block (a callout or a syllabus point) keeps one empty paragraph
+    // below it so the caret has somewhere to go without adding another line
+    // inside the box.
+    const ensureRoomAfterBox = () => {
       if (!isEditing()) return;
       const selection = window.getSelection();
-      const block = topLevelOfNode(selection?.anchorNode ?? null);
-      if (!block?.classList.contains('syllabus-point')) return;
+      const anchor = selection?.anchorNode ?? null;
+      const element = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+      const box = element?.closest<HTMLElement>('.callout, .syllabus-point') ?? null;
+      if (!box || !bodyEl.contains(box)) return;
 
-      const next = block.nextElementSibling;
-      if (!next || next.classList.contains('syllabus-point')) {
-        block.after(emptyParagraph());
+      const next = box.nextElementSibling;
+      if (!next || next.matches('.callout, .syllabus-point')) {
+        box.after(roomParagraph());
         syncPlaceholders();
       }
     };
@@ -1945,7 +1976,7 @@ export function initNoteEditor(article: HTMLElement) {
           point.appendChild(paragraph);
           // Keep an empty paragraph below the block so there is always a place
           // to type outside it without using the keyboard inside the block.
-          const after = emptyParagraph();
+          const after = roomParagraph();
           caretTarget = paragraph;
           nodes.push(point, after);
           break;
@@ -1992,7 +2023,7 @@ export function initNoteEditor(article: HTMLElement) {
           break;
         }
         case 'image': {
-          const after = emptyParagraph();
+          const after = roomParagraph();
           nodes.push(makeUploadBlock(), after);
           caretTarget = after;
           break;
@@ -2002,7 +2033,7 @@ export function initNoteEditor(article: HTMLElement) {
           equation.className = 'math-block';
           equation.dataset.tex = '';
           equation.setAttribute('contenteditable', 'false');
-          const after = emptyParagraph();
+          const after = roomParagraph();
           nodes.push(equation, after);
           caretTarget = after;
           pendingMath = equation;
@@ -2010,7 +2041,7 @@ export function initNoteEditor(article: HTMLElement) {
         }
         case 'divider': {
           const hr = document.createElement('hr');
-          const paragraph = emptyParagraph();
+          const paragraph = roomParagraph();
           nodes.push(hr, paragraph);
           caretTarget = paragraph;
           break;
@@ -2035,6 +2066,9 @@ export function initNoteEditor(article: HTMLElement) {
 
       syncPlaceholders();
       if (caretTarget) placeCaret(caretTarget, caretAtStart);
+      // A new box gets its empty line below straight away, so the placeholder
+      // outside the box shows without waiting for the next selection change.
+      ensureRoomAfterBox();
 
       closeSlash();
       if (id !== 'image') schedule();
@@ -3270,7 +3304,7 @@ export function initNoteEditor(article: HTMLElement) {
     });
 
     document.addEventListener('selectionchange', () => {
-      ensureRoomAfterSyllabus();
+      ensureRoomAfterBox();
       updateBubble();
     });
 
