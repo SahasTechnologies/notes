@@ -1,5 +1,5 @@
 ---
-import { AlignCenter, AlignLeft, AlignRight, Bold, BookA, Check, Code, Columns2PlusRight, Download, Highlighter, Italic, Pencil, Rows2PlusBottom, Sigma } from '@lucide/astro';
+import { AlignCenter, AlignLeft, AlignRight, Bold, BookA, Check, Code, Columns2PlusRight, Download, Highlighter, Italic, Pencil, Rows2PlusBottom, Sigma, TableColumnsSplit, TableRowsSplit, Trash2 } from '@lucide/astro';
 import Icon from '../../components/Icon.astro';
 import IconPicker from '../../components/IconPicker.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
@@ -203,6 +203,15 @@ const updated = note.updated;
         </button>
         <button type="button" data-table="column" title="Add column right" aria-label="Add column right">
           <Columns2PlusRight size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-table="remove-row" title="Delete row" aria-label="Delete row">
+          <TableRowsSplit size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-table="remove-column" title="Delete column" aria-label="Delete column">
+          <TableColumnsSplit size={14} stroke-width={2.2} aria-hidden="true" />
+        </button>
+        <button type="button" data-table="delete" title="Delete table" aria-label="Delete table">
+          <Trash2 size={14} stroke-width={2.2} aria-hidden="true" />
         </button>
         <span class="bubble-divider" aria-hidden="true"></span>
         <button type="button" class="cell-color cell-color--default" data-cell-color="default" title="No fill" aria-label="No cell fill" />

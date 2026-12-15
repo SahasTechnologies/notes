@@ -845,6 +845,27 @@ export function initNoteEditor(article: HTMLElement) {
     syncPlaceholders();
     sealRuby();
 
+    // A table keeps the same empty line below it, so there is a place to type
+    // outside the table and the block hint shows. A table nested in a list item
+    // has the item around it to hold the caret, so it gets no line of its own.
+    const ensureRoomAfterTable = () => {
+      if (!isEditing()) return;
+      const selection = window.getSelection();
+      const anchor = selection?.anchorNode ?? null;
+      const element = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
+      const table = element?.closest<HTMLElement>('table') ?? null;
+      if (!table || !bodyEl.contains(table)) return;
+
+      const block = topLevel(table);
+      if (!block || block.parentElement !== bodyEl) return;
+
+      const next = block.nextElementSibling;
+      if (!next || next.matches('.table-scroll, table')) {
+        block.after(roomParagraph());
+        syncPlaceholders();
+      }
+    };
+
     // A boxed block (a callout or a syllabus point) keeps one empty paragraph
     // below it so the caret has somewhere to go without adding another line
     // inside the box.
@@ -2009,7 +2030,7 @@ export function initNoteEditor(article: HTMLElement) {
           const tableScroll = document.createElement('div');
           tableScroll.className = 'table-scroll';
           tableScroll.appendChild(table);
-          nodes.push(tableScroll);
+          nodes.push(tableScroll, roomParagraph());
           break;
         }
         case 'code': {
@@ -2066,9 +2087,11 @@ export function initNoteEditor(article: HTMLElement) {
 
       syncPlaceholders();
       if (caretTarget) placeCaret(caretTarget, caretAtStart);
-      // A new box gets its empty line below straight away, so the placeholder
-      // outside the box shows without waiting for the next selection change.
+      // A new box or table gets its empty line below straight away, so the
+      // placeholder outside it shows without waiting for the next selection
+      // change.
       ensureRoomAfterBox();
+      ensureRoomAfterTable();
 
       closeSlash();
       if (id !== 'image') schedule();
@@ -2799,6 +2822,146 @@ export function initNoteEditor(article: HTMLElement) {
       updateBubble();
     };
 
+    // A Markdown table always reads its first row as the header, so deleting a
+    // header row promotes the first body row instead of breaking the table.
+    const promoteHeaderRow = (table: HTMLTableElement, row: HTMLTableRowElement) => {
+      const body = table.tBodies[0] ?? null;
+      const promoted = body?.rows[0] ?? null;
+      if (!promoted) return null;
+
+      const nextHeader = document.createElement('tr');
+      for (const item of Array.from(promoted.cells)) {
+        const head = document.createElement('th');
+        while (item.firstChild) head.appendChild(item.firstChild);
+        if (!head.firstChild) head.appendChild(document.createElement('br'));
+        if (item.dataset.color) head.dataset.color = item.dataset.color;
+        nextHeader.appendChild(head);
+      }
+
+      row.replaceWith(nextHeader);
+      promoted.remove();
+      return nextHeader;
+    };
+
+    // The last row or column takes the table with it. A table inside a list
+    // item goes on its own, so the list around it stays.
+    const dropTable = (table: HTMLElement) => {
+      const block = topLevel(table);
+      selectedCell = null;
+      if (block && block.parentElement === bodyEl) {
+        removeBlock(block);
+        return;
+      }
+      table.remove();
+      bodyEl.focus();
+      syncPlaceholders();
+      schedule();
+      updateBubble();
+    };
+
+    // Delete table removes the whole table at once and leaves the caret on the
+    // line below it, so typing can go on without clicking again.
+    const removeTable = () => {
+      const cell = selectedCell ?? cellAtCaret();
+      const table = cell?.closest('table') ?? null;
+      if (!table || !isEditing()) return;
+
+      const block = topLevel(table);
+      const next = block?.nextElementSibling ?? null;
+      dropTable(table);
+      const paragraph = next?.tagName === 'P' ? next : null;
+      if (paragraph) placeCaret(paragraph);
+    };
+
+    const bodyRowCount = (table: HTMLTableElement) =>
+      Array.from(table.rows).filter((row) => row.parentElement?.tagName !== 'THEAD').length;
+
+    const removeTableRow = () => {
+      const cell = selectedCell ?? cellAtCaret();
+      const row = cell?.closest('tr') ?? null;
+      const table = cell?.closest('table') ?? null;
+      if (!cell || !row || !table || !isEditing()) return;
+
+      const column = (cell as HTMLTableCellElement).cellIndex;
+
+      if (row.parentElement?.tagName === 'THEAD') {
+        const nextHeader = promoteHeaderRow(table as HTMLTableElement, row);
+        if (!nextHeader) {
+          dropTable(table);
+          return;
+        }
+        selectedCell = nextHeader.cells[Math.min(column, nextHeader.cells.length - 1)] ?? null;
+      } else {
+        // Stay on the row that moves into the place of the deleted one, so the
+        // button can be pressed again without moving the pointer.
+        const neighbour =
+          row.nextElementSibling ?? row.previousElementSibling ?? row.parentElement?.previousElementSibling;
+        row.remove();
+        const targetRow = neighbour instanceof HTMLTableRowElement ? neighbour : null;
+        selectedCell = targetRow
+          ? (targetRow.cells[Math.min(column, targetRow.cells.length - 1)] ?? null)
+          : null;
+
+        // Only the header is left: keep the table and let the caret sit in it,
+        // because a header row can add a body row again.
+        if (!bodyRowCount(table as HTMLTableElement)) {
+          const head = table.tHead?.rows[0] ?? null;
+          selectedCell = head?.cells[Math.min(column, head.cells.length - 1)] ?? selectedCell;
+        }
+      }
+
+      if (selectedCell) placeCaret(selectedCell);
+      bodyEl.focus();
+      syncPlaceholders();
+      schedule();
+      ensureRoomAfterTable();
+      updateBubble();
+    };
+
+    const removeTableColumn = () => {
+      const cell = selectedCell ?? cellAtCaret();
+      const table = cell?.closest('table') ?? null;
+      const currentRow = cell?.closest('tr') ?? null;
+      if (!cell || !table || !currentRow || !isEditing()) return;
+
+      // The column is found in visual columns, so a merged cell is shrunk
+      // rather than removed for a column it only partly covers.
+      let before = 0;
+      for (const item of Array.from(currentRow.cells)) {
+        if (item === cell) break;
+        before += cellWidth(item);
+      }
+      const target = before;
+
+      for (const row of Array.from(table.rows)) {
+        let offset = 0;
+        for (const item of Array.from(row.cells)) {
+          const width = cellWidth(item);
+          if (offset <= target && target < offset + width) {
+            if (width > 1) item.colSpan = width - 1;
+            else item.remove();
+            break;
+          }
+          offset += width;
+        }
+      }
+
+      const columns = Math.max(0, ...Array.from(table.rows).map((row) => row.cells.length));
+      if (columns === 0) {
+        dropTable(table);
+        return;
+      }
+
+      const targetRow = currentRow.isConnected ? currentRow : table.rows[0] ?? null;
+      selectedCell = targetRow?.cells[Math.min(target, targetRow.cells.length - 1)] ?? null;
+
+      if (selectedCell) placeCaret(selectedCell);
+      bodyEl.focus();
+      syncPlaceholders();
+      schedule();
+      updateBubble();
+    };
+
     const wrapHighlight = () => {
       if (!isEditing()) return;
       const selection = window.getSelection();
@@ -3386,6 +3549,9 @@ export function initNoteEditor(article: HTMLElement) {
         if (!isEditing()) return;
         if (button.dataset.table === 'row') addTableRow();
         else if (button.dataset.table === 'column') addTableColumn();
+        else if (button.dataset.table === 'remove-row') removeTableRow();
+        else if (button.dataset.table === 'remove-column') removeTableColumn();
+        else if (button.dataset.table === 'delete') removeTable();
       });
     });
 
@@ -3398,6 +3564,7 @@ export function initNoteEditor(article: HTMLElement) {
 
     document.addEventListener('selectionchange', () => {
       ensureRoomAfterBox();
+      ensureRoomAfterTable();
       updateBubble();
     });
 
