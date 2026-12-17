@@ -43,7 +43,7 @@ const markdown = new Marked({
       const alt = escapeHtml(text ?? '');
       if (!source) return alt;
       const titleAttribute = title ? ` title="${escapeHtml(title)}"` : '';
-      return `<img src="${escapeHtml(source)}" alt="${alt}"${titleAttribute} loading="lazy" />`;
+      return `<img src="${escapeHtml(source)}" alt="${alt}"${titleAttribute} />`;
     },
   },
 });

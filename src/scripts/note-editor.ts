@@ -77,6 +77,7 @@ export function initNoteEditor(article: HTMLElement) {
   let baseSyncedAt = normalizeVersion(article.dataset.syncedAt);
   let baseBody = '';
   let baseTitle = '';
+  let contentApplied = false;
   let editRevision = 0;
   let blockDragActive = false;
   let listShortcut: { list: HTMLElement; item: HTMLElement; marker: string } | null = null;
@@ -373,8 +374,94 @@ export function initNoteEditor(article: HTMLElement) {
       return result.note ?? null;
     };
 
-    const applyLatest = (latest: LatestNote, announce = false) => {
+    const nodePath = (root: Node, node: Node): number[] | null => {
+      const path: number[] = [];
+      let current: Node | null = node;
+      while (current && current !== root) {
+        const parent = current.parentNode;
+        if (!parent) return null;
+        path.unshift(Array.prototype.indexOf.call(parent.childNodes, current));
+        current = parent;
+      }
+      return current === root ? path : null;
+    };
+
+    const nodeFromPath = (root: Node, path: number[]): Node | null => {
+      let current: Node | null = root;
+      for (const index of path) {
+        current = current?.childNodes[index] ?? null;
+        if (!current) return null;
+      }
+      return current;
+    };
+
+    type SelectionSnapshot = {
+      root: HTMLElement;
+      start: number[];
+      startOffset: number;
+      end: number[];
+      endOffset: number;
+    };
+
+    // A refresh can replace the body while the caret is in it. Remember where
+    // the caret is so the next letter still lands in the same place.
+    const captureSelection = (): SelectionSnapshot | null => {
+      const selection = window.getSelection();
+      if (!selection || selection.rangeCount === 0) return null;
+      const range = selection.getRangeAt(0);
+      const active = document.activeElement;
+      const root =
+        (active === bodyEl || bodyEl.contains(active)) && bodyEl.contains(range.startContainer) && bodyEl.contains(range.endContainer)
+          ? bodyEl
+          : active === titleEl && titleEl.contains(range.startContainer) && titleEl.contains(range.endContainer)
+            ? titleEl
+            : null;
+      if (!root) return null;
+      const start = nodePath(root, range.startContainer);
+      const end = nodePath(root, range.endContainer);
+      if (!start || !end) return null;
+      return { root, start, startOffset: range.startOffset, end, endOffset: range.endOffset };
+    };
+
+    const restoreSelection = (snapshot: SelectionSnapshot | null) => {
+      if (!snapshot) return;
+      const start = nodeFromPath(snapshot.root, snapshot.start);
+      const end = nodeFromPath(snapshot.root, snapshot.end);
+      if (!start || !end) return;
+      const maxOffset = (node: Node) =>
+        node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').length : node.childNodes.length;
+      const range = document.createRange();
+      try {
+        range.setStart(start, Math.min(snapshot.startOffset, maxOffset(start)));
+        range.setEnd(end, Math.min(snapshot.endOffset, maxOffset(end)));
+      } catch {
+        return;
+      }
+      const selection = window.getSelection();
+      if (!selection) return;
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
+
+    const applyLatest = (latest: LatestNote, announce = false, force = false) => {
       const changed = normalizeVersion(latest.synced_at) !== baseSyncedAt;
+      const nextBody = latest.body ?? '';
+      const nextTitle = latest.title ?? '';
+      // An idle check often brings back the same text. Leave the live editor
+      // alone, so its caret and scroll position never move.
+      if (!force && contentApplied && nextBody === baseBody && nextTitle === baseTitle) {
+        if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
+        baseSyncedAt = normalizeVersion(latest.synced_at);
+        article.dataset.syncedAt = baseSyncedAt;
+        if (announce && changed) setStatus('Latest version loaded', 'saved');
+        return;
+      }
+
+      const scroller = bodyEl.closest<HTMLElement>('.main');
+      const scrollTop = scroller?.scrollTop ?? 0;
+      const scrollLeft = scroller?.scrollLeft ?? 0;
+      const caret = captureSelection();
+
       if (rubyPopover && !rubyPopover.hidden) closeRubyPopover();
       titleEl.textContent = latest.title;
       bodyEl.innerHTML = latest.html || '';
@@ -385,6 +472,12 @@ export function initNoteEditor(article: HTMLElement) {
       sealRuby();
       upgradeImages();
       syncImageBaseline();
+      restoreSelection(caret);
+      if (scroller) {
+        scroller.scrollTop = scrollTop;
+        scroller.scrollLeft = scrollLeft;
+      }
+      contentApplied = true;
       if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
 
       baseBody = latest.body ?? '';
@@ -514,17 +607,25 @@ export function initNoteEditor(article: HTMLElement) {
           dirty = true;
         }
         if (wasMerged && canApplyMerge && result.title && result.html) {
-          applyLatest(
-            {
-              title: result.title,
-              body: result.body ?? body,
-              html: result.html,
-              icon: noteIconInput?.value ?? 'FileText',
-              updated: result.updated,
-              synced_at: result.synced_at,
-            },
-            false,
-          );
+          const mergedBody = result.body ?? body;
+          if (result.title === title && mergedBody === body) {
+            // The merged text is what is already on screen; keep the DOM and
+            // the caret untouched.
+            baseBody = effectiveBody;
+            baseTitle = effectiveTitle;
+          } else {
+            applyLatest(
+              {
+                title: result.title,
+                body: mergedBody,
+                html: result.html,
+                icon: noteIconInput?.value ?? 'FileText',
+                updated: result.updated,
+                synced_at: result.synced_at,
+              },
+              false,
+            );
+          }
         } else if (!wasMerged) {
           baseBody = effectiveBody;
           baseTitle = effectiveTitle;
@@ -1417,7 +1518,6 @@ export function initNoteEditor(article: HTMLElement) {
         return;
       }
       image.draggable = false;
-      image.loading = 'lazy';
       addResizeHandles(block);
     };
 
@@ -1571,7 +1671,6 @@ export function initNoteEditor(article: HTMLElement) {
         const image = document.createElement('img');
         image.src = `${IMAGE_HOST}/${result.filename}`;
         image.alt = file.name.replace(/\.[^.]+$/, '') || 'Image';
-        image.loading = 'lazy';
         block.replaceChildren(image);
         decorateImageBlock(block);
         imageUrls.add(image.src);
