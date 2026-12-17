@@ -67,7 +67,9 @@ const sanitizeOptions = {
   ],
   allowedAttributes: {
     a: ['href', 'title', 'rel'],
-    img: ['src', 'alt', 'title', 'loading', 'width'],
+    // Images must load straight away: the page scrolls inside its own
+    // container, where lazy images can stay blank.
+    img: ['src', 'alt', 'title', 'width'],
     div: ['class', 'data-icon', 'data-align', 'data-tex'],
     span: ['class', 'data-tex'],
     th: ['data-color'],

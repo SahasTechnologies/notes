@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "test": "node --test tests/note-regressions.test.mjs",
     "preview": "astro preview",
     "neon:status": "node scripts/neon-status.mjs",
     "neon:check-api": "node scripts/check-notes-api.mjs"

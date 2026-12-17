@@ -29,6 +29,12 @@ import {
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { slugify } from '../lib/markdown';
+import {
+  isSameNoteContent,
+  positionFromSnapshot,
+  snapshotRange,
+  type SelectionSnapshot,
+} from '../lib/note-refresh';
 import { renderMath, renderMathElement, renderMathPreview } from './math';
 
 // VS Code Light+ colours, the same palette the server's Shiki blocks use. The
@@ -374,35 +380,6 @@ export function initNoteEditor(article: HTMLElement) {
       return result.note ?? null;
     };
 
-    const nodePath = (root: Node, node: Node): number[] | null => {
-      const path: number[] = [];
-      let current: Node | null = node;
-      while (current && current !== root) {
-        const parent = current.parentNode;
-        if (!parent) return null;
-        path.unshift(Array.prototype.indexOf.call(parent.childNodes, current));
-        current = parent;
-      }
-      return current === root ? path : null;
-    };
-
-    const nodeFromPath = (root: Node, path: number[]): Node | null => {
-      let current: Node | null = root;
-      for (const index of path) {
-        current = current?.childNodes[index] ?? null;
-        if (!current) return null;
-      }
-      return current;
-    };
-
-    type SelectionSnapshot = {
-      root: HTMLElement;
-      start: number[];
-      startOffset: number;
-      end: number[];
-      endOffset: number;
-    };
-
     // A refresh can replace the body while the caret is in it. Remember where
     // the caret is so the next letter still lands in the same place.
     const captureSelection = (): SelectionSnapshot | null => {
@@ -417,23 +394,17 @@ export function initNoteEditor(article: HTMLElement) {
             ? titleEl
             : null;
       if (!root) return null;
-      const start = nodePath(root, range.startContainer);
-      const end = nodePath(root, range.endContainer);
-      if (!start || !end) return null;
-      return { root, start, startOffset: range.startOffset, end, endOffset: range.endOffset };
+      return snapshotRange(root, range);
     };
 
     const restoreSelection = (snapshot: SelectionSnapshot | null) => {
       if (!snapshot) return;
-      const start = nodeFromPath(snapshot.root, snapshot.start);
-      const end = nodeFromPath(snapshot.root, snapshot.end);
-      if (!start || !end) return;
-      const maxOffset = (node: Node) =>
-        node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').length : node.childNodes.length;
+      const position = positionFromSnapshot(snapshot);
+      if (!position) return;
       const range = document.createRange();
       try {
-        range.setStart(start, Math.min(snapshot.startOffset, maxOffset(start)));
-        range.setEnd(end, Math.min(snapshot.endOffset, maxOffset(end)));
+        range.setStart(position.start, position.startOffset);
+        range.setEnd(position.end, position.endOffset);
       } catch {
         return;
       }
@@ -445,11 +416,9 @@ export function initNoteEditor(article: HTMLElement) {
 
     const applyLatest = (latest: LatestNote, announce = false, force = false) => {
       const changed = normalizeVersion(latest.synced_at) !== baseSyncedAt;
-      const nextBody = latest.body ?? '';
-      const nextTitle = latest.title ?? '';
       // An idle check often brings back the same text. Leave the live editor
       // alone, so its caret and scroll position never move.
-      if (!force && contentApplied && nextBody === baseBody && nextTitle === baseTitle) {
+      if (!force && contentApplied && isSameNoteContent(latest, { title: baseTitle, body: baseBody })) {
         if (noteIconInput && latest.icon) noteIconInput.value = latest.icon;
         baseSyncedAt = normalizeVersion(latest.synced_at);
         article.dataset.syncedAt = baseSyncedAt;
@@ -1523,6 +1492,8 @@ export function initNoteEditor(article: HTMLElement) {
 
     const upgradeImages = () => {
       for (const image of Array.from(bodyEl.querySelectorAll<HTMLImageElement>('img'))) {
+        // Lazy images can stay blank inside the page's own scroll container.
+        image.removeAttribute('loading');
         const existing = image.closest<HTMLElement>('.image-block');
         if (existing) {
           decorateImageBlock(existing);
